@@ -82,17 +82,22 @@ export default function NieveNavidad({ zIndex = 1500 }) {
     const movil = w < 768;
     const al = (a, b) => a + Math.random() * (b - a);
     const cristales = [12, 16, 22, 28, 36].map(crearCristal);
+    // Unos pocos copos grandes que caen más lento, para dar profundidad
+    const grandes = (movil ? [44, 54, 64] : [52, 66, 82]).map(crearCristal);
 
     const nuevo = (arriba) => {
-      const esCristal = Math.random() < (movil ? 0.16 : 0.13);
-      const base = esCristal ? cristales[Math.floor(Math.random() * cristales.length)] : null;
+      const dado = Math.random();
+      const esGrande = dado < (movil ? 0.05 : 0.04);
+      const esCristal = esGrande || dado < (movil ? 0.16 : 0.13);
+      const lista = esGrande ? grandes : cristales;
+      const base = esCristal ? lista[Math.floor(Math.random() * lista.length)] : null;
       return {
         x: al(0, w),
-        y: arriba ? al(-60, -10) : al(0, h),
+        y: arriba ? al(-120, -20) : al(0, h),
         cristal: base,
         r: esCristal ? 0 : al(1, 2.6),
-        alfa: esCristal ? al(0.55, 0.95) : al(0.35, 0.9),
-        vy: esCristal ? al(0.25, 0.55) : al(0.3, 0.85),
+        alfa: esGrande ? al(0.5, 0.85) : esCristal ? al(0.55, 0.95) : al(0.35, 0.9),
+        vy: esGrande ? al(0.2, 0.4) : esCristal ? al(0.25, 0.55) : al(0.3, 0.85),
         fase: al(0, Math.PI * 2),
         amp: al(0.2, 0.7),
         giro: al(0, Math.PI * 2),
@@ -111,7 +116,7 @@ export default function NieveNavidad({ zIndex = 1500 }) {
         c.y += c.vy;
         c.x += Math.sin(t * 0.01 + c.fase) * c.amp * 0.5;
         c.giro += c.vGiro;
-        if (c.y > h + 40 || c.x < -50 || c.x > w + 50) { copos[i] = nuevo(true); continue; }
+        if (c.y > h + 120 || c.x < -120 || c.x > w + 120) { copos[i] = nuevo(true); continue; }
         ctx.globalAlpha = c.alfa;
         if (c.cristal) {
           const { img, lado } = c.cristal;
