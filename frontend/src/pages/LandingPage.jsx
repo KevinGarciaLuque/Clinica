@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import NieveNavidad from "../components/NieveNavidad";
 import { useNavigate } from "react-router-dom";
 import { motion, MotionConfig, useMotionValue, useSpring, useInView, animate } from "framer-motion";
 import { SIMBOLO_MONEDA } from "../utils/monedas";
@@ -279,6 +280,7 @@ export default function LandingPage({ hero3d = false }) {
 
   return (
     <MotionConfig reducedMotion="user">
+      <NieveNavidad />
       <style>{`
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
