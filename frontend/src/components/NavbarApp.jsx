@@ -1503,14 +1503,15 @@ export default function NavbarApp({ onMenuClick }) {
 /* ── Nombre de marca bicolor con destello para navbar oscuro ── */
 function BrandName({ name = "", c1 = "#ffffff", c2 = "#2D6BE8" }) {
   const idx = name.indexOf("-");
+  // Sin "filter": con el texto recortado, Chrome a veces lo pintaba como un bloque blanco congelado
+  const claro = `color-mix(in srgb, ${c2} 55%, #7ff0ff)`;
   const c2Style = {
-    background: `linear-gradient(90deg, ${c2} 20%, #ffffff 45%, #e0f0ff 50%, #ffffff 55%, ${c2} 80%)`,
+    background: `linear-gradient(90deg, ${claro} 20%, #ffffff 45%, #ffffff 55%, ${claro} 80%)`,
     backgroundSize: "250% auto",
     WebkitBackgroundClip: "text",
     WebkitTextFillColor: "transparent",
     backgroundClip: "text",
     animation: "brand-shine 7s linear infinite",
-    filter: "brightness(1.9)",
     display: "inline-block",
   };
   if (idx === -1) return <span style={c2Style}>{name}</span>;
