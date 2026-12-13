@@ -351,6 +351,63 @@ export default function Consulta() {
     }
   }, [registrarCurva, paciente, pacId, vitals]);
 
+  // ── copia automática en este equipo ──────────────────────────────────────────
+  // Lo que el médico escribe se guarda solo en el navegador. Así puede dejar una
+  // consulta a medias, atender a otro paciente y al volver encuentra todo igual.
+  const pidBorr = paciente?.id || pacId;
+  const claveBorr = pidBorr && user?.id ? `consulta_borrador:${user.id}:${pidBorr}:${citaId || "sc"}` : null;
+  const borrClaveRestaurada = useRef(null);
+  const [borrListo, setBorrListo] = useState(false);
+  const [borrRecuperado, setBorrRecuperado] = useState(false);
+
+  useEffect(() => {
+    if (!claveBorr || borrClaveRestaurada.current === claveBorr) return undefined;
+    if (hid && !historia) return undefined; // esperar a que cargue la historia guardada
+    // pequeña espera para que terminen de cargar los datos del servidor y no los pisen
+    const t = setTimeout(() => {
+      borrClaveRestaurada.current = claveBorr;
+      try {
+        const raw = localStorage.getItem(claveBorr);
+        const d = raw ? JSON.parse(raw) : null;
+        if (d && !firmada && Date.now() - (d.t || 0) < 2 * 24 * 3600 * 1000) {
+          if (d.hid && !hid) setHid(d.hid);
+          if (d.soap) setSoap(d.soap);
+          if (d.vitals) setVitals(d.vitals);
+          if (d.datosDerma) setDatosDerma(d.datosDerma);
+          if (d.datosEco) setDatosEco(d.datosEco);
+          if (d.datosNutri) { setDatosNutriBase(d.datosNutri); setNutriTocada(true); }
+          if (d.datosEst) { setDatosEstBase(d.datosEst); setEstTocada(true); }
+          if (d.datosPal) { palTocada.current = true; setDatosPalBase(d.datosPal); }
+          if (d.registrarCurva) setRegistrarCurva(true);
+          if (d.tab) setTab(d.tab);
+          setBorrRecuperado(true);
+        } else if (raw) {
+          localStorage.removeItem(claveBorr);
+        }
+      } catch { /* sin copia local */ }
+      setBorrListo(true);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [claveBorr, hid, historia, firmada]);
+
+  useEffect(() => {
+    if (!borrListo || !claveBorr) return undefined;
+    if (firmada) { try { localStorage.removeItem(claveBorr); } catch { /* nada */ } return undefined; }
+    const vitalesPropios = Object.entries(vitals).filter(([k]) => k !== "imc" && k !== "sc").map(([, v]) => v); // imc y sc se recalculan solos
+    const conContenido = soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie
+      || vitalesPropios.some(Boolean) || Object.keys(datosDerma).length || Object.keys(datosEco).length
+      || nutriTocada || estTocada || palTocada.current;
+    if (!conContenido) return undefined;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(claveBorr, JSON.stringify({
+          t: Date.now(), hid: hid || null, tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva,
+        }));
+      } catch { /* almacenamiento lleno: no se interrumpe la consulta */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [borrListo, claveBorr, firmada, hid, tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva, nutriTocada, estTocada]);
+
   // ── guardar borrador ─────────────────────────────────────────────────────────
   const handleSave = useCallback(async (sign = false) => {
     setSaving(true);
@@ -698,6 +755,13 @@ export default function Consulta() {
           <TarjetaDiabetes pacienteId={paciente?.id || pacId} recarga={tab} onAbrirSeguimiento={() => setTab("diabetes")} puedeEnviarEducacion={esEducacionDm} />
         )}
 
+        {borrRecuperado && !firmada && (
+          <div className="alert alert-info py-2 alert-dismissible mb-3" style={{ borderRadius: 10 }}>
+            <i className="bi bi-arrow-counterclockwise me-2" />
+            Se recuperó lo que había escrito en esta consulta y aún no se había guardado.
+            <button type="button" className="btn-close" onClick={() => setBorrRecuperado(false)} />
+          </div>
+        )}
         {alertMsg && (
           <div className={`alert alert-${alertMsg.type} py-2 alert-dismissible mb-3`} style={{ borderRadius: 10 }}>
             {alertMsg.msg}
