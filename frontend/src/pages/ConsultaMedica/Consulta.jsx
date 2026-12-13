@@ -128,6 +128,13 @@ export default function Consulta() {
   const setDatosPal = useCallback((fn) => { palTocada.current = true; setDatosPalBase(fn); }, []);
   const soloLectura = firmada && !editMode;
 
+  // Las pestañas con formularios propios (receta, estudios, antecedentes, documentos) se
+  // quedan montadas aunque se cambie de pestaña, para no perder lo que se estaba editando.
+  const [visitadas, setVisitadas] = useState(() => new Set());
+  useEffect(() => { setVisitadas((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
+  const visitada = (id) => tab === id || visitadas.has(id);
+  const ocultoSi = (id) => (tab === id ? undefined : { display: "none" });
+
   // ── carga inicial ────────────────────────────────────────────────────────────
   useEffect(() => {
     // cargar historia existente
@@ -831,8 +838,8 @@ export default function Consulta() {
           )}
 
           {/* ── Prescripción ── */}
-          {tab === "rx" && (
-            <PrescripcionTab
+          {visitada("rx") && (
+            <div style={ocultoSi("rx")}><PrescripcionTab
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
               citaId={citaId}
@@ -840,36 +847,36 @@ export default function Consulta() {
               diagnosticoCie={soap.diagnostico_cie}
               diagnosticoDesc={soap.diagnostico_desc}
               firmaDigitalUrl={usarFirmaDigital ? user?.firma_url || null : null}
-            />
+            /></div>
           )}
 
           {/* ── Estudios ── */}
-          {tab === "estudios" && (
-            <EstudiosTab
+          {visitada("estudios") && (
+            <div style={ocultoSi("estudios")}><EstudiosTab
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
               citaId={citaId}
               firmada={soloLectura}
               firmaDigitalUrl={usarFirmaDigital ? user?.firma_url || null : null}
-            />
+            /></div>
           )}
 
           {/* ── Antecedentes ── */}
-          {tab === "antecedentes" && (
-            <AntecedentesTab
+          {visitada("antecedentes") && (
+            <div style={ocultoSi("antecedentes")}><AntecedentesTab
               pacienteId={paciente?.id || pacId}
               firmada={soloLectura}
-            />
+            /></div>
           )}
 
           {/* ── Documentos de la consulta ── */}
-          {tab === "documentos" && (
-            <DocumentosTab
+          {visitada("documentos") && (
+            <div style={ocultoSi("documentos")}><DocumentosTab
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
               firmada={soloLectura}
               onAutoSave={async () => handleSave(false)}
-            />
+            /></div>
           )}
 
           {/* ── Diabetes y Educación: los módulos completos, con el paciente de la consulta ── */}
