@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { esTemporadaNavidad } from "../utils/temporada";
 
 const CLAVE = "musica_navidad_silencio";
+const ARCHIVO = "/navidad.mp3";
 const leerSilencio = () => { try { return localStorage.getItem(CLAVE) === "1"; } catch { return false; } };
 const guardarSilencio = (v) => { try { localStorage.setItem(CLAVE, v ? "1" : "0"); } catch { /* sin almacenamiento */ } };
 
@@ -74,10 +75,27 @@ export default function MusicaNavidad() {
   const activo = esTemporadaNavidad();
   const [silencio, setSilencio] = useState(leerSilencio);
   const [sonando, setSonando] = useState(false);
-  const audio = useRef({ ctx: null, master: null, timer: null, siguiente: 0 });
+  const audio = useRef({ ctx: null, master: null, timer: null, siguiente: 0, mp3: null });
+  // Si existe /navidad.mp3 (carpeta frontend/public), se usa esa canción; si no, Jingle Bells
+  const [cancion, setCancion] = useState(null);
+  useEffect(() => {
+    if (!activo) return;
+    fetch(ARCHIVO, { method: "HEAD" })
+      .then((r) => { if (r.ok && String(r.headers.get("content-type") || "").startsWith("audio")) setCancion(ARCHIVO); })
+      .catch(() => {});
+  }, [activo]);
 
   const iniciar = () => {
     const a = audio.current;
+    if (cancion) {
+      if (!a.mp3) {
+        a.mp3 = new Audio(cancion);
+        a.mp3.loop = true;
+        a.mp3.volume = 0.35;
+      }
+      a.mp3.play().then(() => setSonando(true)).catch(() => setSonando(false));
+      return;
+    }
     if (!a.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -100,6 +118,7 @@ export default function MusicaNavidad() {
 
   const detener = () => {
     const a = audio.current;
+    a.mp3?.pause();
     clearTimeout(a.timer);
     a.timer = null;
     // Se cierra el contexto para cortar las notas ya programadas
@@ -120,7 +139,8 @@ export default function MusicaNavidad() {
     const quitar = () => eventos.forEach((ev) => window.removeEventListener(ev, alTocar));
     eventos.forEach((ev) => window.addEventListener(ev, alTocar, { passive: true }));
     return quitar;
-  }, [activo, silencio]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activo, silencio, cancion]);
 
   useEffect(() => () => detener(), []);
 
