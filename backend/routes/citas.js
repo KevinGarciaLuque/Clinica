@@ -367,8 +367,10 @@ router.post("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","
       return res.status(400).json({ ok: false, msg: "paciente_id, medico_id, inicio, fin son obligatorios" });
     }
 
-    // Validación: evitar solapamientos con citas activas
-    const [solap] = await pool.query(
+    // Validación: evitar solapamientos con citas activas.
+    // Con «Atender ahora» (atender_ahora) no se aplica: el paciente ya está ahí y el médico
+    // puede atender a dos a la vez (uno en observación, esperando exámenes, etc.).
+    const [solap] = req.body.atender_ahora === true ? [[]] : await pool.query(
       `SELECT id FROM citas
        WHERE clinica_id=? AND medico_id=?
          AND estado IN ('PENDIENTE','CONFIRMADA','EN_ESPERA','EN_ATENCION')

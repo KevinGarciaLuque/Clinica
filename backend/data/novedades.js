@@ -470,4 +470,13 @@ module.exports = [
     audiencia: "TODOS",
     importante: false,
   },
+  {
+    clave: "atender-varios-a-la-vez",
+    version: "1.58",
+    titulo: "Atienda a dos pacientes a la vez",
+    descripcion: "«Atender ahora» ya no se bloquea si tiene otra consulta abierta (un paciente en observación o esperando exámenes). Antes de cambiar de paciente guarde con el botón Borrador y vuelva desde su cita en la agenda.",
+    icono: "bi-people-fill",
+    audiencia: "TODOS",
+    importante: false,
+  },
 ];

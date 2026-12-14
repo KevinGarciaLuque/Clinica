@@ -84,6 +84,23 @@ export default function ModalConsultaSinCita({ paciente, onClose, onCreated, psi
       .catch(() => setSlots([]));
   }, [medicoId, fechaSel]);
 
+  // Pacientes que el médico elegido ya tiene en atención hoy (solo para avisar)
+  const [enAtencion, setEnAtencion] = useState([]);
+  useEffect(() => {
+    const quien = psicologia ? user?.id : medicoId;
+    if (!quien) { setEnAtencion([]); return undefined; }
+    let vivo = true;
+    const hoy = dayjs().format("YYYY-MM-DD");
+    api.get("/citas", { params: { desde: hoy, hasta: hoy, medico_id: quien, estado: "EN_ATENCION" } })
+      .then(r => {
+        if (!vivo) return;
+        const otros = (r.data.data || []).filter(c => String(c.paciente_id) !== String(paciente.id));
+        setEnAtencion([...new Set(otros.map(c => `${c.paciente_nombres} ${c.paciente_apellidos}`.trim()))]);
+      })
+      .catch(() => { if (vivo) setEnAtencion([]); });
+    return () => { vivo = false; };
+  }, [medicoId, psicologia, user?.id, paciente.id]);
+
   const selSlot = (s) => {
     setSlotSel(s.inicio);
     setHoraInicio(dayjs(s.inicio).format("HH:mm"));
@@ -104,6 +121,7 @@ export default function ModalConsultaSinCita({ paciente, onClose, onCreated, psi
           tipo_consulta: "PSICOLOGIA",
           motivo: "Sesión psicológica",
           canal: "RECEPCION",
+          atender_ahora: true,
         });
         await api.patch(`/citas/${res.data.id}/estado`, { estado: "EN_ATENCION" });
         onCreated(res.data.id, false); // false = "ahora", abrir sesión
@@ -121,7 +139,7 @@ export default function ModalConsultaSinCita({ paciente, onClose, onCreated, psi
       const fin = dayjs().add(30, "minute").format("YYYY-MM-DD HH:mm:ss");
       const res = await api.post("/citas", {
         paciente_id: paciente.id, medico_id: medicoId,
-        inicio, fin, tipo_consulta: tipo, motivo: motivo || null, canal: "RECEPCION",
+        inicio, fin, tipo_consulta: tipo, motivo: motivo || null, canal: "RECEPCION", atender_ahora: true,
       });
       await api.patch(`/citas/${res.data.id}/estado`, { estado: "EN_ATENCION" });
       onCreated(res.data.id, false);
@@ -253,6 +271,12 @@ export default function ModalConsultaSinCita({ paciente, onClose, onCreated, psi
                 <div className="d-flex align-items-center gap-2 mb-3" style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", borderRadius: 10, padding: "8px 12px", fontSize: "0.85rem" }}>
                   <i className="bi bi-clock-fill" />Cita de hoy a las <strong>{dayjs().format("h:mm A")}</strong> · 30 minutos
                 </div>
+                {enAtencion.length > 0 && (
+                  <div className="d-flex align-items-start gap-2 mb-3" style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", borderRadius: 10, padding: "8px 12px", fontSize: "0.85rem" }}>
+                    <i className="bi bi-people-fill" />
+                    <span>Ya hay una atención abierta con <strong>{enAtencion.join(", ")}</strong>. Puede atender a ambos a la vez.</span>
+                  </div>
+                )}
                 {camposComunes}
               </div>
             )}

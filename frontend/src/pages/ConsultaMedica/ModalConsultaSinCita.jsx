@@ -45,7 +45,7 @@ export default function ModalConsultaSinCita({ paciente, onClose, onCreated }) {
       const fin = dayjs().add(30, "minute").format("YYYY-MM-DD HH:mm:ss");
       const res = await api.post("/citas", {
         paciente_id: paciente.id, medico_id: medicoId,
-        inicio, fin, tipo_consulta: tipo, motivo: motivo || null, canal: "RECEPCION",
+        inicio, fin, tipo_consulta: tipo, motivo: motivo || null, canal: "RECEPCION", atender_ahora: true,
       });
       await api.patch(`/citas/${res.data.id}/estado`, { estado: "EN_ATENCION" });
       onCreated(res.data.id);
