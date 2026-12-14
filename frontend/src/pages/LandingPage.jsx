@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import NieveNavidad from "../components/NieveNavidad";
+import { esTemporadaNavidad } from "../utils/temporada";
 import { useNavigate } from "react-router-dom";
 import { motion, MotionConfig, useMotionValue, useSpring, useInView, animate } from "framer-motion";
 import { SIMBOLO_MONEDA } from "../utils/monedas";
@@ -223,16 +224,28 @@ export default function LandingPage({ hero3d = false }) {
     const meses = periodo === "anual" ? 12 : 6;
     const porMes = Number(total) / meses;
     let ahorroPct = null;
+    let antes = null;
     if (periodo === "anual" && semestral != null && semestral !== "") {
       const porMesSemestral = Number(semestral) / 6;
       if (porMesSemestral > 0) ahorroPct = Math.round((1 - porMes / porMesSemestral) * 100);
+      if (ahorroPct > 0) antes = `${formatearPrecio(porMesSemestral)}/mes`;
     }
     return {
       precio: `${formatearPrecio(porMes)}/mes`,
+      antes,
       duracion: `${formatearPrecio(total)} facturado ${periodo === "anual" ? "anualmente" : "cada 6 meses"}`,
       ahorroPct: ahorroPct > 0 ? ahorroPct : null,
     };
   };
+
+  // Mayor ahorro del plan anual frente al semestral (para el aviso y la etiqueta del selector)
+  const ahorroMax = Object.values(NIVEL_POR_PLAN).reduce((max, nivel) => {
+    const s = Number(pagos?.[`precio_${nivel}_semestral`]);
+    const a = Number(pagos?.[`precio_${nivel}_anual`]);
+    if (!(s > 0) || !(a > 0)) return max;
+    return Math.max(max, Math.round((1 - (a / 12) / (s / 6)) * 100));
+  }, 0);
+  const navidad = esTemporadaNavidad() && ahorroMax > 0;
 
   const parsePlanes = () => [
     {
@@ -285,6 +298,17 @@ export default function LandingPage({ hero3d = false }) {
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
         @keyframes spin  { to { transform: rotate(360deg); } }
+        .promo-navidad { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; max-width: 620px; margin: 22px auto 0; padding: 14px 18px; border-radius: 18px; color: #fff; background: linear-gradient(120deg, #991b1b 0%, #dc2626 55%, #b91c1c 100%); border-bottom: 4px solid #16a34a; box-shadow: 0 12px 30px rgba(185,28,28,.28); }
+        .promo-navidad::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.25) 50%, transparent 70%); transform: translateX(-100%); animation: promoBrillo 3.2s ease-in-out infinite; pointer-events: none; }
+        @keyframes promoBrillo { 0%, 35% { transform: translateX(-100%); } 75%, 100% { transform: translateX(100%); } }
+        .promo-navidad-ico { width: 46px; height: 46px; flex-shrink: 0; border-radius: 14px; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; animation: promoSalto 2.4s ease-in-out infinite; }
+        @keyframes promoSalto { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-6deg); } }
+        .promo-navidad-cuerpo { flex: 1 1 0; min-width: 0; text-align: left; }
+        .promo-navidad-tit { font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; opacity: .92; }
+        .promo-navidad-txt { font-size: 16px; line-height: 1.35; }
+        .promo-navidad-btn { margin-left: auto; flex-shrink: 0; border: none; border-radius: 999px; padding: 9px 16px; background: #fff; color: #b91c1c; font-weight: 800; font-size: 13px; cursor: pointer; position: relative; z-index: 1; }
+        @media (max-width: 560px) { .promo-navidad { flex-wrap: wrap; } .promo-navidad-btn { margin-left: 60px; } .promo-navidad-txt { font-size: 14.5px; } }
+        @media (prefers-reduced-motion: reduce) { .promo-navidad::after, .promo-navidad-ico { animation: none; } }
         @keyframes fadeUp {
           from { opacity: 0; transform: translateY(24px); }
           to   { opacity: 1; transform: translateY(0); }
@@ -794,6 +818,24 @@ export default function LandingPage({ hero3d = false }) {
             <h2 style={{ fontSize: "clamp(1.6rem, 3vw, 2.4rem)", fontWeight: 800, color: "#0f172a", marginTop: 8 }}>
               Planes para cada etapa
             </h2>
+            {navidad && (
+              <div className="promo-navidad">
+                <div className="promo-navidad-ico"><i className="bi bi-gift-fill" /></div>
+                <div className="promo-navidad-cuerpo">
+                  <div className="promo-navidad-tit">
+                    <i className="bi bi-snow2 me-1" />Descuento navideño
+                  </div>
+                  <div className="promo-navidad-txt">
+                    Hasta <strong>{ahorroMax}% de descuento</strong> si contratas el <strong>plan Anual</strong>
+                  </div>
+                </div>
+                {periodo !== "anual" && (
+                  <button type="button" className="promo-navidad-btn" onClick={() => setPeriodo("anual")}>
+                    Ver precios <i className="bi bi-arrow-right" />
+                  </button>
+                )}
+              </div>
+            )}
             <div style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#e2e8f0", borderRadius: 999, padding: 4, marginTop: 28 }}>
               {["semestral", "anual"].map(p => (
                 <button
@@ -811,10 +853,11 @@ export default function LandingPage({ hero3d = false }) {
                 >
                   {p === "semestral" ? "Semestral" : "Anual"}
                   {p === "anual" && (
-                    <span style={{ background: "#10b981", color: "#fff", fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "2px 8px" }}>
-                      Ahorra hasta 17%
+                    ahorroMax > 0 && (
+                    <span style={{ background: navidad ? "#dc2626" : "#10b981", color: "#fff", fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "2px 8px" }}>
+                      {navidad ? <><i className="bi bi-gift-fill me-1" />-{ahorroMax}%</> : `Ahorra hasta ${ahorroMax}%`}
                     </span>
-                  )}
+                  ))}
                 </button>
               ))}
             </div>
@@ -858,11 +901,22 @@ export default function LandingPage({ hero3d = false }) {
                     {plan.precio}
                   </div>
                   {plan.ahorroPct && (
-                    <span style={{ background: "#10b98118", color: "#10b981", fontSize: 11, fontWeight: 800, borderRadius: 999, padding: "3px 9px" }}>
-                      Ahorras {plan.ahorroPct}%
-                    </span>
+                    navidad ? (
+                      <span style={{ background: "linear-gradient(135deg,#dc2626,#b91c1c)", color: "#fff", fontSize: 11, fontWeight: 800, borderRadius: 999, padding: "3px 10px", boxShadow: "0 4px 12px rgba(220,38,38,.3)" }}>
+                        <i className="bi bi-gift-fill me-1" />-{plan.ahorroPct}% navideño
+                      </span>
+                    ) : (
+                      <span style={{ background: "#10b98118", color: "#10b981", fontSize: 11, fontWeight: 800, borderRadius: 999, padding: "3px 9px" }}>
+                        Ahorras {plan.ahorroPct}%
+                      </span>
+                    )
                   )}
                 </div>
+                {navidad && plan.antes && (
+                  <div style={{ fontSize: 13, color: "#94a3b8", marginTop: 6 }}>
+                    Antes <span style={{ textDecoration: "line-through" }}>{plan.antes}</span>
+                  </div>
+                )}
                 <div style={{ fontSize: 13, color: "#94a3b8", marginBottom: 8, marginTop: 4 }}>
                   {plan.duracion}
                 </div>

@@ -5,17 +5,8 @@
  * Se puede forzar con ?nieve=1 o apagar con ?nieve=0 en la dirección.
  */
 import { useEffect, useRef } from "react";
+import { esTemporadaNavidad } from "../utils/temporada";
 
-function esTemporadaNavidad(fecha = new Date()) {
-  try {
-    const p = new URLSearchParams(window.location.search).get("nieve");
-    if (p === "1") return true;
-    if (p === "0") return false;
-  } catch { /* sin parámetros */ }
-  const m = fecha.getMonth();
-  const d = fecha.getDate();
-  return m === 11 || (m === 0 && d <= 7);
-}
 
 /** Dibuja un cristal de nieve (6 brazos con ramitas) en un lienzo aparte, una sola vez. */
 function crearCristal(tam) {
