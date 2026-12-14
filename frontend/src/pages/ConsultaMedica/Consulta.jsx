@@ -422,7 +422,8 @@ export default function Consulta() {
   };
   // La firma incluye las hojas de nutrición y de escalas, que también se guardan solas
   const firmaContenido = JSON.stringify([contenido, nutriEscrita ? datosNutri : null, palTocada.current ? datosPal : null]);
-  const hayTexto = !!(soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie
+  const hayTexto = !!(soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie || soap.diagnostico_desc
+    || (soap.diagnosticos_secundarios || []).some((d) => d?.cie || d?.descripcion)
     || Object.entries(vitals).some(([k, v]) => k !== "imc" && k !== "sc" && v) // imc y sc se recalculan solos
     || Object.keys(datosDerma).length || Object.keys(datosEco).length);
 

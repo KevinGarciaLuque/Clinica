@@ -148,6 +148,20 @@ function CieBuscador({ value, desc, onChange, onClear, readOnly, placeholder = "
     setList([]);
   };
 
+  // Si el médico escribe el diagnóstico y sigue con otra cosa sin elegir de la lista,
+  // lo escrito se guarda como diagnóstico libre (antes se perdía al salir del expediente).
+  const qRef = useRef("");
+  const onChangeRef = useRef(onChange);
+  useEffect(() => { qRef.current = q; onChangeRef.current = onChange; });
+  useEffect(() => () => {
+    const texto = qRef.current.trim();
+    if (texto.length >= 2) onChangeRef.current("", texto);
+  }, []);
+  const alSalir = () => {
+    // Espera un instante: si se hizo clic en una opción de la lista, esa manda
+    setTimeout(() => { if (qRef.current.trim().length >= 2) selLibre(); }, 150);
+  };
+
   // Chip cuando ya hay un diagnóstico seleccionado (con o sin código CIE)
   if (value || desc) {
     const esLibre = !value;
@@ -184,6 +198,8 @@ function CieBuscador({ value, desc, onChange, onClear, readOnly, placeholder = "
           value={q}
           onChange={e => setQ(e.target.value)}
           onFocus={checkDirection}
+          onBlur={readOnly ? undefined : alSalir}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); selLibre(); } }}
           autoComplete="off" />
       </div>
       {q.length >= 2 && (
