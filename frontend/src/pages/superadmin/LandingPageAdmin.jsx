@@ -1171,6 +1171,9 @@ const NIVELES_PRECIO = [
   { id: "empresarial", label: "Empresarial" },
 ];
 
+const MESES_PERIODO = { semestral: 6, anual: 12 };
+const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+
 // ── TAB: Pagos (cuenta bancaria + precios por plan) ──────────────────────
 function TabPagos() {
   const [form, setForm] = useState({
@@ -1185,11 +1188,27 @@ function TabPagos() {
   const [msg, setMsg] = useState(null);
 
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
+  // Precio por mes que escribe el administrador; el total del período se calcula solo
+  const [mensual, setMensual] = useState({});
+  const setPorMes = (nivel, plan, v) => {
+    setMensual(p => ({ ...p, [`${nivel}_${plan}`]: v }));
+    set(`precio_${nivel}_${plan}`, v === "" ? "" : String(r2(Number(v) * MESES_PERIODO[plan])));
+  };
+  const lps = (n) => `L ${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   useEffect(() => {
     api.get("/config-sistema/pagos-completo")
       .then(r => {
         const d = r.data.data;
+        // Lo guardado es el total del período; aquí se muestra el precio por mes
+        const m = {};
+        for (const n of NIVELES_PRECIO) {
+          for (const [pl, meses] of Object.entries(MESES_PERIODO)) {
+            const total = d[`precio_${n.id}_${pl}`];
+            m[`${n.id}_${pl}`] = total == null || total === "" ? "" : String(r2(Number(total) / meses));
+          }
+        }
+        setMensual(m);
         setForm(p => {
           const next = { ...p, banco: d.banco, titular: d.titular, numero_cuenta: d.numero_cuenta, numero_cci: d.numero_cci, moneda: d.moneda };
           for (const n of NIVELES_PRECIO) {
@@ -1280,25 +1299,39 @@ function TabPagos() {
           </div>
         </div>
         <p className="small text-muted mb-3">
+          Escriba el <strong>precio por mes</strong> de cada plan; el total de 6 y de 12 meses se calcula solo
+          y es lo que se muestra en la página pública y se cobra al médico.
           El <strong>Básico</strong> también ofrece 15 días de prueba gratis (no requiere precio).
         </p>
-        {NIVELES_PRECIO.map(n => (
-          <div key={n.id} className="row g-3 align-items-end mb-2">
-            <div className="col-md-3">
-              <span className="badge bg-secondary-subtle text-secondary-emphasis">{n.label}</span>
+        {NIVELES_PRECIO.map(n => {
+          const ms = Number(mensual[`${n.id}_semestral`]);
+          const ma = Number(mensual[`${n.id}_anual`]);
+          const ahorro = ms > 0 && ma > 0 && ma < ms ? Math.round((1 - ma / ms) * 100) : null;
+          return (
+            <div key={n.id} className="row g-3 align-items-start mb-3">
+              <div className="col-md-3 pt-md-4">
+                <span className="badge bg-secondary-subtle text-secondary-emphasis">{n.label}</span>
+                {ahorro ? <span className="badge bg-success-subtle text-success-emphasis ms-1">Anual ahorra {ahorro}%</span> : null}
+              </div>
+              {Object.entries(MESES_PERIODO).map(([pl, meses]) => (
+                <div key={pl} className="col-md-4">
+                  <label className="form-label small fw-bold">{pl === "anual" ? "Anual" : "Semestral"} — precio por mes</label>
+                  <div className="input-group">
+                    <span className="input-group-text">L</span>
+                    <input type="number" step="0.01" min="0" className="form-control" value={mensual[`${n.id}_${pl}`] ?? ""}
+                           onChange={e => setPorMes(n.id, pl, e.target.value)} placeholder="0.00" />
+                    <span className="input-group-text">/mes</span>
+                  </div>
+                  <div className="form-text">
+                    {Number(form[`precio_${n.id}_${pl}`]) > 0
+                      ? <>Total {meses} meses: <strong>{lps(form[`precio_${n.id}_${pl}`])}</strong></>
+                      : "Sin precio"}
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="col-md-4">
-              <label className="form-label small fw-bold">Semestral</label>
-              <input type="number" step="0.01" className="form-control" value={form[`precio_${n.id}_semestral`]}
-                     onChange={e => set(`precio_${n.id}_semestral`, e.target.value)} placeholder="0.00" />
-            </div>
-            <div className="col-md-4">
-              <label className="form-label small fw-bold">Anual</label>
-              <input type="number" step="0.01" className="form-control" value={form[`precio_${n.id}_anual`]}
-                     onChange={e => set(`precio_${n.id}_anual`, e.target.value)} placeholder="0.00" />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="mb-4">
