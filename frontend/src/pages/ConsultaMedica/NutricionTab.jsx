@@ -153,7 +153,7 @@ function SwitchCurva({ activo, onChange }) {
   );
 }
 
-export default function NutricionTab({ datos, setDatos, vitals, setVitals, paciente, pacienteId, historiaId, anterior, firmada, onPdf, generandoPdf, registrarCurva, setRegistrarCurva }) {
+export default function NutricionTab({ datos, setDatos, setCalculado = setDatos, vitals, setVitals, paciente, pacienteId, historiaId, anterior, firmada, onPdf, generandoPdf, registrarCurva, setRegistrarCurva }) {
   const [seccion, setSeccion] = useState("evaluacion");
   const [catalogo, setCatalogo] = useState({ grupos: [], tiempos: [], dias: [] });
   const [sexo, setSexo] = useState(paciente?.sexo || null);
@@ -227,12 +227,12 @@ export default function NutricionTab({ datos, setDatos, vitals, setVitals, pacie
       cho_pct: pcts.cho_pct, pro_pct: pcts.pro_pct, gra_pct: pcts.gra_pct,
       cho_g: gramos.cho_g, pro_g: gramos.pro_g, gra_g: gramos.gra_g,
     };
-    setDatos((d) => {
+    setCalculado((d) => {
       const r = d.requerimiento || {};
       const cambia = Object.keys(calculado).some((k) => r[k] !== calculado[k]);
       return cambia ? { ...d, requerimiento: { ...r, ...calculado } } : d;
     });
-  }, [ro, setDatos, tmbR, getR, kcalObjetivo, pcts.cho_pct, pcts.pro_pct, pcts.gra_pct, gramos.cho_g, gramos.pro_g, gramos.gra_g]);
+  }, [ro, setCalculado, tmbR, getR, kcalObjetivo, pcts.cho_pct, pcts.pro_pct, pcts.gra_pct, gramos.cho_g, gramos.pro_g, gramos.gra_g]);
 
   // ── Plan ──
   const { grupos, tiempos, dias } = catalogo;

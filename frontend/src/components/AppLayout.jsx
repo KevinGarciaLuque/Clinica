@@ -9,6 +9,7 @@ import LicenciaVencidaModal from "./LicenciaVencidaModal";
 import DictadoVoz from "./DictadoVoz";
 import AvisoReloj from "./AvisoReloj";
 import AvisoAlmacenamiento from "./AvisoAlmacenamiento";
+import ConsultasAbiertas from "./ConsultasAbiertas";
 import useClinicaActiva from "../utils/useClinicaActiva";
 import { limpiarClinicaActiva } from "../utils/clinicaActiva";
 
@@ -89,6 +90,9 @@ export default function AppLayout() {
           </button>
         </div>
       )}
+
+      {/* Pestañas de los pacientes en consulta */}
+      <ConsultasAbiertas margenIzquierdo={W} />
 
       {/* ── Cuerpo debajo del navbar ── */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden", position: "relative" }}>
@@ -179,7 +183,7 @@ export default function AppLayout() {
               transform: ${mobileOpen ? "translateX(0)" : "translateX(-100%)"};
               box-shadow: ${mobileOpen ? "4px 0 24px rgba(0,0,0,.45)" : "none"};
             }
-            .navline-bar {
+            .navline-bar, .pestanas-consulta {
               margin-left: 0 !important;
             }
           }

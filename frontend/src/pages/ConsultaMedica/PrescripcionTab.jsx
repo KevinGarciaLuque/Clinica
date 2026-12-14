@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
 import { useAuth } from "../../auth/AuthContext";
+import { leerBorrador, guardarBorrador } from "../../utils/consultasAbiertas";
 import { nombreMedico } from "../../utils/medico";
 
 // Convierte los medicamentos de una receta anterior al formato del formulario
@@ -20,7 +21,7 @@ function itemsDeReceta(rx) {
 // ══════════════════════════════════════════════════════════════════════
 // TAB: Prescripción (con sub-tabs)
 // ══════════════════════════════════════════════════════════════════════
-export default function PrescripcionTab({ historiaId, pacienteId, citaId, firmada, diagnosticoCie, diagnosticoDesc, firmaDigitalUrl }) {
+export default function PrescripcionTab({ historiaId, pacienteId, citaId, firmada, diagnosticoCie, diagnosticoDesc, firmaDigitalUrl, claveBorrador }) {
   const [subTab, setSubTab] = useState("receta");
   const [pendingSugItems, setPendingSugItems] = useState([]);
   const [pendingNotas, setPendingNotas] = useState(null);
@@ -62,7 +63,7 @@ export default function PrescripcionTab({ historiaId, pacienteId, citaId, firmad
         ))}
       </div>
 
-      {subTab === "receta"    && <SubRecetaActual historiaId={historiaId} pacienteId={pacienteId} citaId={citaId} firmada={firmada} pendingSugItems={pendingSugItems} pendingNotas={pendingNotas} onClearPending={() => { setPendingSugItems([]); setPendingNotas(null); }} firmaDigitalUrl={firmaDigitalUrl} />}
+      {subTab === "receta"    && <SubRecetaActual claveBorrador={claveBorrador} historiaId={historiaId} pacienteId={pacienteId} citaId={citaId} firmada={firmada} pendingSugItems={pendingSugItems} pendingNotas={pendingNotas} onClearPending={() => { setPendingSugItems([]); setPendingNotas(null); }} firmaDigitalUrl={firmaDigitalUrl} />}
       {subTab === "historial" && <SubHistorialPaciente pacienteId={pacienteId} firmada={firmada} onRepetir={(rx) => handleAgregar(itemsDeReceta(rx), rx.notas || null)} />}
       {subTab === "sugeridas" && <SubSugeridadCie diagnosticoCie={diagnosticoCie} diagnosticoDesc={diagnosticoDesc} onAgregar={handleAgregar} />}
       {subTab === "favoritas" && <SubFavoritas firmada={firmada} onUsar={(fav) => handleAgregar(itemsDeReceta(fav), fav.notas || null)} />}
@@ -71,13 +72,19 @@ export default function PrescripcionTab({ historiaId, pacienteId, citaId, firmad
 }
 
 // ── Sub-tab: Receta de esta consulta ──────────────────────────────────────────
-function SubRecetaActual({ historiaId, pacienteId, citaId, firmada, pendingSugItems = [], pendingNotas = null, onClearPending, firmaDigitalUrl }) {
+function SubRecetaActual({ historiaId, pacienteId, citaId, firmada, pendingSugItems = [], pendingNotas = null, onClearPending, firmaDigitalUrl, claveBorrador }) {
   const { tieneRecepcionista } = useAuth();
   const [list,      setList]      = useState([]);
-  const [showForm,  setShowForm]  = useState(false);
+  // Receta a medio escribir: se recupera al volver (todavía no está emitida)
+  const [previo] = useState(() => (firmada ? null : leerBorrador(claveBorrador)));
+  const [showForm,  setShowForm]  = useState(!!previo);
   const [rxMenu,    setRxMenu]    = useState(null); // id de receta con menú de tamaño abierto
-  const [items,     setItems]     = useState([newRxItem()]);
-  const [notas,     setNotas]     = useState("");
+  const [items,     setItems]     = useState(() => previo?.items || [newRxItem()]);
+  const [notas,     setNotas]     = useState(previo?.notas || "");
+  useEffect(() => {
+    const escrito = notas || items.some(it => it.medicamento_texto || it.dosis || it.instrucciones);
+    guardarBorrador(claveBorrador, showForm && escrito ? { items, notas } : null);
+  }, [claveBorrador, showForm, items, notas]);
 
   useEffect(() => {
     if (!pendingSugItems.length) return;

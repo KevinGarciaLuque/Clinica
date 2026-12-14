@@ -3,16 +3,22 @@ import { createPortal } from "react-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
 import { useAuth } from "../../auth/AuthContext";
+import { leerBorrador, guardarBorrador } from "../../utils/consultasAbiertas";
 
 // ══════════════════════════════════════════════════════════════════════
 // TAB: Estudios
 // ══════════════════════════════════════════════════════════════════════
 
-export default function EstudiosTab({ historiaId, pacienteId, citaId, firmada, firmaDigitalUrl }) {
+export default function EstudiosTab({ historiaId, pacienteId, citaId, firmada, firmaDigitalUrl, claveBorrador }) {
   const { tieneRecepcionista } = useAuth();
   const [list,     setList]     = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [form,     setForm]     = useState({ tipo: "LABORATORIO", descripcion: "", urgente: false });
+  // Solicitud a medio escribir: se recupera al volver
+  const [previo] = useState(() => (firmada ? null : leerBorrador(claveBorrador)));
+  const [showForm, setShowForm] = useState(!!previo);
+  const [form,     setForm]     = useState(() => previo?.form || { tipo: "LABORATORIO", descripcion: "", urgente: false });
+  useEffect(() => {
+    guardarBorrador(claveBorrador, showForm && form.descripcion ? { form } : null);
+  }, [claveBorrador, showForm, form]);
   const [saving,            setSaving]            = useState(false);
   const [alertEstudios,     setAlertEstudios]     = useState(null);
   const [showEstSuccess,    setShowEstSuccess]    = useState(false);

@@ -8,6 +8,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
 import { useAuth } from "../../auth/AuthContext";
+import { anotarConsulta, quitarConsulta, colorPaciente } from "../../utils/consultasAbiertas";
 import { calcIMC, calcSC, parseDerma } from "./helpers";
 import { hoyClinica } from "../../utils/zonaClinica";
 import { edadDetallada } from "../../utils/edadDetallada";
@@ -113,7 +114,11 @@ export default function Consulta() {
   const [nutriTocada, setNutriTocada] = useState(false);
   const [nutriAnterior, setNutriAnterior] = useState(null);
   const [generandoPdfNutri, setGenerandoPdfNutri] = useState(false);
-  const setDatosNutri = useCallback((v) => { setNutriTocada(true); setDatosNutriBase(v); }, []);
+  // «escrita»: la persona escribió algo; los cálculos automáticos no bastan para guardar solo
+  const [nutriEscrita, setNutriEscrita] = useState(false);
+  const setDatosNutri = useCallback((v) => { setNutriTocada(true); setNutriEscrita(true); setDatosNutriBase(v); }, []);
+  const setCalculoNutri = useCallback((v) => { setNutriTocada(true); setDatosNutriBase(v); }, []);
+  const nutriRecuperada = useRef(false); // hay cambios recuperados: la carga del servidor no los pisa
   // Pestaña Estética (clínicas con módulos de estética): se guarda aparte, junto con la consulta
   const esEstetica = modulos.some(m => m.ruta?.startsWith("/estetica/"));
   const [datosEst, setDatosEstBase] = useState({});
@@ -128,6 +133,31 @@ export default function Consulta() {
   const setDatosPal = useCallback((fn) => { palTocada.current = true; setDatosPalBase(fn); }, []);
   const soloLectura = firmada && !editMode;
 
+  // Guardado: el id vigente, la consulta creada en esta pantalla y la cola para no crearla dos veces
+  const hidRef = useRef(hid);
+  hidRef.current = hid || hidRef.current;
+  const creadaAqui = useRef(null);
+  const colaGuardado = useRef(Promise.resolve());
+  const enCola = useCallback((fn) => {
+    const p = colaGuardado.current.then(fn);
+    colaGuardado.current = p.catch(() => {});
+    return p;
+  }, []);
+  // Al entrar desde la cita, primero se busca si ya tiene un borrador guardado
+  const [buscandoBorrador, setBuscandoBorrador] = useState(!!(citaId && pacId && !historiaId));
+  useEffect(() => {
+    if (!citaId || !pacId || historiaId) return undefined;
+    let vivo = true;
+    api.get("/historias", { params: { paciente_id: pacId, cita_id: citaId } })
+      .then((r) => {
+        const b = (r.data.data || []).find((h) => h.estado === "BORRADOR");
+        if (vivo && b && !hidRef.current) setHid(b.id);
+      })
+      .catch(() => {})
+      .finally(() => { if (vivo) setBuscandoBorrador(false); });
+    return () => { vivo = false; };
+  }, [citaId, pacId, historiaId]);
+
   // Las pestañas con formularios propios (receta, estudios, antecedentes, documentos) se
   // quedan montadas aunque se cambie de pestaña, para no perder lo que se estaba editando.
   const [visitadas, setVisitadas] = useState(() => new Set());
@@ -138,13 +168,16 @@ export default function Consulta() {
   // ── carga inicial ────────────────────────────────────────────────────────────
   useEffect(() => {
     // cargar historia existente
-    if (hid) {
+    if (hid && creadaAqui.current !== hid) {
       api.get(`/historias/${hid}`)
         .then(r => {
           const h = r.data.data;
           setHistoria(h);
           setFirmada(h.estado === "FIRMADA");
-          setPaciente({ id: h.paciente_id, nombres: h.pac_nombres, apellidos: h.pac_apellidos, fecha_nacimiento: h.fecha_nacimiento });
+          setPaciente((p) => ({
+            ...(p && String(p.id) === String(h.paciente_id) ? p : {}),
+            id: h.paciente_id, nombres: h.pac_nombres, apellidos: h.pac_apellidos, fecha_nacimiento: h.fecha_nacimiento,
+          }));
           const obj = typeof h.objetivo === "string" ? JSON.parse(h.objetivo || "{}") : (h.objetivo || {});
           setVitals(obj);
           const secDx = typeof h.diagnosticos_secundarios === "string"
@@ -176,13 +209,14 @@ export default function Consulta() {
         .catch(() => setAlertMsg({ type: "danger", msg: "No se pudo cargar la historia" }));
     }
 
-    // cargar paciente si no viene de historia
-    if (pacId && !hid) {
-      api.get(`/pacientes/${pacId}`)
-        .then(r => { if (r.data.data) setPaciente(r.data.data); })
-        .catch(() => {});
-    }
-  }, [hid, pacId]);
+  }, [hid]);
+
+  useEffect(() => {
+    if (!pacId) return;
+    api.get(`/pacientes/${pacId}`)
+      .then(r => { if (r.data.data) setPaciente((p) => ({ ...p, ...r.data.data })); })
+      .catch(() => {});
+  }, [pacId]);
 
   // ── imc y sc automáticos ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -211,13 +245,14 @@ export default function Consulta() {
   // ── nutrición: hoja de esta consulta, o lo de la consulta anterior para continuar ──
   useEffect(() => {
     const pid = paciente?.id || pacId;
-    if (!esNutricion || !pid) return;
+    if (!esNutricion || !pid || (hid && creadaAqui.current === hid)) return;
     let vivo = true;
     (async () => {
       let actual = null;
       if (hid) actual = (await api.get(`/nutricion/historia/${hid}`).catch(() => null))?.data?.data || null;
       const ant = (await api.get(`/nutricion/paciente/${pid}/anterior`, { params: hid ? { excluir: hid } : {} }).catch(() => null))?.data?.data || null;
       if (!vivo) return;
+      if (nutriRecuperada.current) { setNutriExiste(!!actual); setNutriAnterior(ant); return; }
       if (actual) {
         setDatosNutriBase({ evaluacion: actual.evaluacion, medidas: actual.medidas, pliegues: actual.pliegues, requerimiento: actual.requerimiento, plan: actual.plan });
         setNutriExiste(true);
@@ -240,7 +275,7 @@ export default function Consulta() {
 
   // ── estética: registro de esta consulta ──────────────────────────────────────
   useEffect(() => {
-    if (!esEstetica || !hid) return;
+    if (!esEstetica || !hid || creadaAqui.current === hid) return;
     api.get(`/estetica-datos/historia/${hid}`).then((r) => {
       const reg = r.data.data;
       if (reg) setDatosEstBase({ tipo_visita: reg.tipo, [reg.tipo]: reg.datos, _creado_en: reg.datos?.creado_en || reg.creado_en });
@@ -258,7 +293,7 @@ export default function Consulta() {
     cargarHistPal(pid);
   }, [esPaliativos, paciente?.id, pacId, cargarHistPal]);
   useEffect(() => {
-    if (!esPaliativos || !hid) return;
+    if (!esPaliativos || !hid || creadaAqui.current === hid) return;
     api.get(`/paliativos/historia/${hid}`).then((r) => {
       if (palTocada.current) return; // no pisar lo que la doctora ya está llenando
       const lista = r.data.data || [];
@@ -284,6 +319,7 @@ export default function Consulta() {
       cargarHistPal(paciente?.id || pacId);
     } catch {
       setAlertMsg({ type: "warning", msg: "La consulta se guardó, pero no se pudieron guardar las escalas. Intente de nuevo." });
+      return false;
     }
   }, [esPaliativos, datosPal, cargarHistPal, paciente?.id, pacId]);
 
@@ -325,6 +361,7 @@ export default function Consulta() {
       setNutriExiste(true);
     } catch {
       setAlertMsg({ type: "warning", msg: "La consulta se guardó, pero no se pudo guardar la hoja de nutrición. Intente de nuevo." });
+      return false;
     }
   }, [esNutricion, nutriExiste, nutriTocada, datosNutri, vitals]);
 
@@ -362,14 +399,36 @@ export default function Consulta() {
   // Lo que el médico escribe se guarda solo en el navegador. Así puede dejar una
   // consulta a medias, atender a otro paciente y al volver encuentra todo igual.
   const pidBorr = paciente?.id || pacId;
-  const claveBorr = pidBorr && user?.id ? `consulta_borrador:${user.id}:${pidBorr}:${citaId || "sc"}` : null;
+  const citaEf = citaId || historia?.cita_id || null;
+  const claveBorr = pidBorr && user?.id ? `consulta_borrador:${user.id}:${pidBorr}:${citaEf || "sc"}` : null;
   const borrClaveRestaurada = useRef(null);
   const [borrListo, setBorrListo] = useState(false);
   const [borrRecuperado, setBorrRecuperado] = useState(false);
+  const hayPendiente = useRef(false);          // la copia local tenía cambios que el servidor no tiene
+  const firmaGuardada = useRef(undefined);     // contenido que ya está en el sistema
+  const [autoEstado, setAutoEstado] = useState(null); // { ok, hora }
+
+  // Lo que se manda al sistema (historia SOAP, signos, dermatología y eco)
+  const contenido = {
+    subjetivo:   soap.subjetivo,
+    objetivo:    { ...vitals, imc: undefined, sc: undefined },
+    examen_fisico: soap.examen_fisico,
+    diagnostico_cie: soap.diagnostico_cie || null,
+    diagnostico_desc: soap.diagnostico_desc || null,
+    diagnosticos_secundarios: soap.diagnosticos_secundarios,
+    plan:        soap.plan,
+    datos_derma: Object.keys(datosDerma).length ? datosDerma : null,
+    datos_cardio_eco: Object.keys(datosEco).length ? datosEco : null,
+  };
+  // La firma incluye las hojas de nutrición y de escalas, que también se guardan solas
+  const firmaContenido = JSON.stringify([contenido, nutriEscrita ? datosNutri : null, palTocada.current ? datosPal : null]);
+  const hayTexto = !!(soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie
+    || Object.entries(vitals).some(([k, v]) => k !== "imc" && k !== "sc" && v) // imc y sc se recalculan solos
+    || Object.keys(datosDerma).length || Object.keys(datosEco).length);
 
   useEffect(() => {
-    if (!claveBorr || borrClaveRestaurada.current === claveBorr) return undefined;
-    if (hid && !historia) return undefined; // esperar a que cargue la historia guardada
+    if (!claveBorr || buscandoBorrador || borrClaveRestaurada.current === claveBorr) return undefined;
+    if (hid && !historia && creadaAqui.current !== hid) return undefined; // esperar a que cargue la historia guardada
     // pequeña espera para que terminen de cargar los datos del servidor y no los pisen
     const t = setTimeout(() => {
       borrClaveRestaurada.current = claveBorr;
@@ -377,17 +436,25 @@ export default function Consulta() {
         const raw = localStorage.getItem(claveBorr);
         const d = raw ? JSON.parse(raw) : null;
         if (d && !firmada && Date.now() - (d.t || 0) < 2 * 24 * 3600 * 1000) {
-          if (d.hid && !hid) setHid(d.hid);
-          if (d.soap) setSoap(d.soap);
-          if (d.vitals) setVitals(d.vitals);
-          if (d.datosDerma) setDatosDerma(d.datosDerma);
-          if (d.datosEco) setDatosEco(d.datosEco);
-          if (d.datosNutri) { setDatosNutriBase(d.datosNutri); setNutriTocada(true); }
+          // Si ya estaba todo guardado en el sistema, manda el sistema (pudo seguirse en otro equipo)
+          const pendiente = d.pend !== false;
+          if (d.hid && !hid) {
+            if (pendiente) creadaAqui.current = d.hid; // no recargar encima de lo recuperado
+            setHid(d.hid);
+          }
+          if (pendiente) {
+            hayPendiente.current = true;
+            if (d.soap) setSoap(d.soap);
+            if (d.vitals) setVitals(d.vitals);
+            if (d.datosDerma) setDatosDerma(d.datosDerma);
+            if (d.datosEco) setDatosEco(d.datosEco);
+          }
+          if (pendiente && d.nutriEscrita && d.datosNutri) { nutriRecuperada.current = true; setDatosNutri(d.datosNutri); }
           if (d.datosEst) { setDatosEstBase(d.datosEst); setEstTocada(true); }
-          if (d.datosPal) { palTocada.current = true; setDatosPalBase(d.datosPal); }
+          if (pendiente && d.palTocada && d.datosPal) { palTocada.current = true; setDatosPalBase(d.datosPal); }
           if (d.registrarCurva) setRegistrarCurva(true);
           if (d.tab) setTab(d.tab);
-          setBorrRecuperado(true);
+          if (pendiente) setBorrRecuperado(true);
         } else if (raw) {
           localStorage.removeItem(claveBorr);
         }
@@ -395,25 +462,86 @@ export default function Consulta() {
       setBorrListo(true);
     }, 1200);
     return () => clearTimeout(t);
-  }, [claveBorr, hid, historia, firmada]);
+  }, [claveBorr, hid, historia, firmada, buscandoBorrador]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const escribirCopia = () => {
+    if (!borrListo || !claveBorr || firmada) return;
+    if (!(hayTexto || nutriEscrita || estTocada || palTocada.current)) return;
+    try {
+      localStorage.setItem(claveBorr, JSON.stringify({
+        t: Date.now(), hid: hidRef.current || null, pend: firmaContenido !== firmaGuardada.current, firma: firmaContenido,
+        tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva, nutriEscrita, palTocada: palTocada.current,
+      }));
+    } catch { /* almacenamiento lleno: no se interrumpe la consulta */ }
+  };
 
   useEffect(() => {
     if (!borrListo || !claveBorr) return undefined;
     if (firmada) { try { localStorage.removeItem(claveBorr); } catch { /* nada */ } return undefined; }
-    const vitalesPropios = Object.entries(vitals).filter(([k]) => k !== "imc" && k !== "sc").map(([, v]) => v); // imc y sc se recalculan solos
-    const conContenido = soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie
-      || vitalesPropios.some(Boolean) || Object.keys(datosDerma).length || Object.keys(datosEco).length
-      || nutriTocada || estTocada || palTocada.current;
-    if (!conContenido) return undefined;
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(claveBorr, JSON.stringify({
-          t: Date.now(), hid: hid || null, tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva,
-        }));
-      } catch { /* almacenamiento lleno: no se interrumpe la consulta */ }
-    }, 800);
+    const t = setTimeout(escribirCopia, 500);
     return () => clearTimeout(t);
-  }, [borrListo, claveBorr, firmada, hid, tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva, nutriTocada, estTocada]);
+  }, [borrListo, claveBorr, firmada, hid, tab, soap, vitals, datosDerma, datosEco, datosNutri, datosEst, datosPal, registrarCurva, nutriEscrita, estTocada, autoEstado]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── guardado automático en el sistema (solo borradores propios, nunca firmadas) ──
+  const puedeAutoGuardar = borrListo && !firmada && !editMode
+    && ["MEDICO", "ADMIN", "SUPER_ADMIN"].includes(user?.tipo)
+    && !(historia?.medico_id && Number(historia.medico_id) !== Number(user?.id) && user?.tipo !== "SUPER_ADMIN");
+
+  const autoGuardar = () => {
+    if (!puedeAutoGuardar || firmaContenido === firmaGuardada.current) return;
+    if (!hidRef.current && !hayTexto && !nutriEscrita && !palTocada.current) return;
+    const datos = { ...contenido, paciente_id: paciente?.id || pacId, cita_id: citaId || null };
+    const firma = firmaContenido;
+    enCola(async () => {
+      if (firma === firmaGuardada.current) return;
+      if (hidRef.current) {
+        await api.put(`/historias/${hidRef.current}`, datos);
+      } else {
+        const r = await api.post("/historias", { ...datos, estado: "BORRADOR" });
+        creadaAqui.current = r.data.id;
+        hidRef.current = r.data.id;
+        setHid(r.data.id);
+      }
+      // (La parte de Estética no: programa controles, así que solo se guarda con el botón)
+      if (nutriEscrita && (await guardarNutricion(hidRef.current)) === false) throw new Error("nutricion");
+      if ((await guardarPaliativos(hidRef.current)) === false) throw new Error("escalas");
+      firmaGuardada.current = firma;
+      // La copia local queda marcada como ya guardada, aunque la pantalla ya se haya cambiado
+      try {
+        const d = JSON.parse(localStorage.getItem(claveBorr) || "null");
+        if (d?.firma === firma) localStorage.setItem(claveBorr, JSON.stringify({ ...d, pend: false, hid: hidRef.current }));
+      } catch { /* sin copia local */ }
+      setAutoEstado({ ok: true, hora: dayjs().format("h:mm:ss A") });
+    }).catch(() => setAutoEstado({ ok: false }));
+  };
+
+  useEffect(() => {
+    if (!borrListo) return undefined;
+    // Punto de partida: lo cargado ya está guardado, salvo que se haya recuperado algo pendiente
+    if (firmaGuardada.current === undefined) firmaGuardada.current = hayPendiente.current ? null : firmaContenido;
+    const t = setTimeout(autoGuardar, 2500);
+    return () => clearTimeout(t);
+  }, [borrListo, firmaContenido, puedeAutoGuardar]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Al cambiar de paciente o cerrar, se guarda lo último escrito sin esperar
+  const vaciarRef = useRef(null);
+  vaciarRef.current = () => { escribirCopia(); autoGuardar(); };
+  useEffect(() => {
+    const alOcultar = () => vaciarRef.current?.();
+    window.addEventListener("pagehide", alOcultar);
+    return () => { window.removeEventListener("pagehide", alOcultar); alOcultar(); };
+  }, []);
+
+  // ── barra de consultas abiertas ──
+  const nombrePac = [paciente?.nombres, paciente?.apellidos].filter(Boolean).join(" ");
+  useEffect(() => {
+    if (!user?.id || !pidBorr || !nombrePac) return;
+    const k = `${pidBorr}:${citaEf || "sc"}`;
+    if (firmada) { quitarConsulta(user.id, k); return; }
+    if (!citaEf && !hid) return;
+    if (!["MEDICO", "ADMIN", "SUPER_ADMIN"].includes(user.tipo)) return;
+    anotarConsulta(user.id, { k, pacId: pidBorr, citaId: citaEf, hid: hid || null, nombre: nombrePac });
+  }, [user?.id, user?.tipo, pidBorr, citaEf, hid, nombrePac, firmada]);
 
   // ── guardar borrador ─────────────────────────────────────────────────────────
   const handleSave = useCallback(async (sign = false) => {
@@ -435,11 +563,14 @@ export default function Consulta() {
         datos_cardio_eco: Object.keys(datosEco).length ? datosEco : null,
       };
 
+      await colaGuardado.current; // si el guardado automático está en curso, se espera
+      const hid = hidRef.current;
       if (hid) {
         const putUrl = (firmada && editMode)
           ? `/historias/${hid}?editar=1`
           : `/historias/${hid}`;
-        await api.put(putUrl, payload);
+        await enCola(() => api.put(putUrl, payload));
+        firmaGuardada.current = firmaContenido;
         if (sign) {
           await api.post(`/historias/${hid}/firmar`, usarFirmaDigital && user?.firma_url ? { firma_digital_url: user.firma_url, colegiatura_firmante: user.numero_colegiatura || null } : {});
           setFirmada(true);
@@ -454,7 +585,13 @@ export default function Consulta() {
           }
         }
       } else {
-        const r = await api.post("/historias", payload);
+        const r = await enCola(async () => {
+          const res = await api.post("/historias", payload);
+          creadaAqui.current = res.data.id;
+          hidRef.current = res.data.id;
+          return res;
+        });
+        firmaGuardada.current = firmaContenido;
         setHid(r.data.id);
         if (sign) {
           await api.post(`/historias/${r.data.id}/firmar`, usarFirmaDigital && user?.firma_url ? { firma_digital_url: user.firma_url, colegiatura_firmante: user.numero_colegiatura || null } : {});
@@ -480,7 +617,7 @@ export default function Consulta() {
     } finally {
       setSaving(false);
     }
-  }, [soap, vitals, hid, paciente, pacId, citaId, firmada, editMode, datosDerma, datosEco, registrarEnCurva, guardarNutricion, guardarEstetica, guardarPaliativos]);
+  }, [soap, vitals, paciente, pacId, citaId, firmada, editMode, datosDerma, datosEco, firmaContenido, enCola, registrarEnCurva, guardarNutricion, guardarEstetica, guardarPaliativos]);
 
   // Siempre la versión más reciente de handleSave (para guardar desde ventanas que cambian datos)
   const guardarRef = useRef(null);
@@ -542,6 +679,8 @@ export default function Consulta() {
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
+        flexWrap: "wrap", // en el teléfono los botones bajan a otra línea
+        gap: 10,
         boxShadow: "0 2px 12px rgba(0,0,0,.18)",
       }}>
         <div className="d-flex align-items-center gap-3">
@@ -577,7 +716,10 @@ export default function Consulta() {
               )}
             </div>
             <div style={{ color: "rgba(255,255,255,.55)", fontSize: "0.75rem", marginTop: 1 }}>
-              Historia Clínica Electrónica
+              {autoEstado && !firmada
+                ? (autoEstado.ok ? <><i className="bi bi-cloud-check me-1" />Guardado solo a las {autoEstado.hora}</>
+                  : <><i className="bi bi-cloud-slash me-1" />Sin conexión: queda en este equipo</>)
+                : "Historia Clínica Electrónica"}
             </div>
           </div>
         </div>
@@ -677,7 +819,7 @@ export default function Consulta() {
           }}>
             <div style={{
               width: 46, height: 46, borderRadius: "50%", flexShrink: 0,
-              background: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
+              background: colorPaciente(paciente.id), // mismo color que en la barra de consultas abiertas
               color: "#fff", display: "flex", alignItems: "center",
               justifyContent: "center", fontWeight: 700, fontSize: "1rem",
               boxShadow: "0 2px 8px rgba(59,130,246,.35)",
@@ -838,8 +980,9 @@ export default function Consulta() {
           )}
 
           {/* ── Prescripción ── */}
-          {visitada("rx") && (
+          {visitada("rx") && pidBorr && (
             <div style={ocultoSi("rx")}><PrescripcionTab
+              claveBorrador={user?.id ? `borrador_rx:${user.id}:${pidBorr}:${citaEf || "sc"}` : null}
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
               citaId={citaId}
@@ -851,8 +994,9 @@ export default function Consulta() {
           )}
 
           {/* ── Estudios ── */}
-          {visitada("estudios") && (
+          {visitada("estudios") && pidBorr && (
             <div style={ocultoSi("estudios")}><EstudiosTab
+              claveBorrador={user?.id ? `borrador_est:${user.id}:${pidBorr}:${citaEf || "sc"}` : null}
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
               citaId={citaId}
@@ -918,6 +1062,7 @@ export default function Consulta() {
             <NutricionTab
               datos={datosNutri}
               setDatos={setDatosNutri}
+              setCalculado={setCalculoNutri}
               vitals={vitals}
               setVitals={setVitals}
               paciente={paciente}
