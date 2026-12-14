@@ -3,12 +3,18 @@
  * Se toca con el navegador (Web Audio), sin archivos de audio. Los navegadores no permiten
  * sonido hasta que la persona toca la página, así que empieza con el primer clic o toque.
  * Si se silencia, queda recordado en ese navegador. Solo en temporada navideña.
+ * Mientras suena, junto al botón aparece una barra para subir o bajar el volumen (también se recuerda).
  */
 import { useEffect, useRef, useState } from "react";
 import { esTemporadaNavidad } from "../utils/temporada";
 
 const CLAVE = "musica_navidad_silencio";
 const ARCHIVO = "/navidad.mp3";
+const CLAVE_VOL = "musica_navidad_volumen";
+const VOL_INICIAL = 35;
+const leerVolumen = () => {
+  try { const v = Number(localStorage.getItem(CLAVE_VOL)); return localStorage.getItem(CLAVE_VOL) != null && v >= 0 && v <= 100 ? v : VOL_INICIAL; } catch { return VOL_INICIAL; }
+};
 const leerSilencio = () => { try { return localStorage.getItem(CLAVE) === "1"; } catch { return false; } };
 const guardarSilencio = (v) => { try { localStorage.setItem(CLAVE, v ? "1" : "0"); } catch { /* sin almacenamiento */ } };
 
@@ -76,6 +82,8 @@ export default function MusicaNavidad() {
   const [silencio, setSilencio] = useState(leerSilencio);
   const [sonando, setSonando] = useState(false);
   const audio = useRef({ ctx: null, master: null, timer: null, siguiente: 0, mp3: null });
+  const [volumen, setVolumenEstado] = useState(leerVolumen);
+  const volRef = useRef(volumen);
   // Si existe /navidad.mp3 (carpeta frontend/public), se usa esa canción; si no, Jingle Bells
   const [cancion, setCancion] = useState(null);
   useEffect(() => {
@@ -85,25 +93,47 @@ export default function MusicaNavidad() {
       .catch(() => {});
   }, [activo]);
 
+  // El volumen pasa por un control de ganancia (funciona también en iPhone, donde el
+  // volumen del reproductor no se puede cambiar desde la página)
+  const asegurarCtx = () => {
+    const a = audio.current;
+    if (a.ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    a.ctx = new AC();
+    a.master = a.ctx.createGain();
+    a.master.gain.value = volRef.current / 100;
+    a.master.connect(a.ctx.destination);
+    return true;
+  };
+
+  const cambiarVolumen = (v) => {
+    const n = Math.max(0, Math.min(100, Number(v) || 0));
+    volRef.current = n;
+    setVolumenEstado(n);
+    try { localStorage.setItem(CLAVE_VOL, String(n)); } catch { /* sin almacenamiento */ }
+    const a = audio.current;
+    if (a.master && a.ctx) a.master.gain.setTargetAtTime(n / 100, a.ctx.currentTime, 0.05);
+    else if (a.mp3) a.mp3.volume = n / 100;
+  };
+
   const iniciar = () => {
     const a = audio.current;
     if (cancion) {
       if (!a.mp3) {
         a.mp3 = new Audio(cancion);
         a.mp3.loop = true;
-        a.mp3.volume = 0.35;
+        if (asegurarCtx()) {
+          try { a.ctx.createMediaElementSource(a.mp3).connect(a.master); } catch { a.mp3.volume = volRef.current / 100; }
+        } else {
+          a.mp3.volume = volRef.current / 100;
+        }
       }
+      a.ctx?.resume?.();
       a.mp3.play().then(() => setSonando(true)).catch(() => setSonando(false));
       return;
     }
-    if (!a.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      a.ctx = new AC();
-      a.master = a.ctx.createGain();
-      a.master.gain.value = 0.35;
-      a.master.connect(a.ctx.destination);
-    }
+    if (!asegurarCtx()) return;
     a.ctx.resume?.();
     if (a.timer) return;
     a.siguiente = a.ctx.currentTime + 0.1;
@@ -118,7 +148,12 @@ export default function MusicaNavidad() {
 
   const detener = () => {
     const a = audio.current;
-    a.mp3?.pause();
+    if (a.mp3) {
+      // La canción solo se pausa (se conserva su conexión de volumen)
+      a.mp3.pause();
+      setSonando(false);
+      return;
+    }
     clearTimeout(a.timer);
     a.timer = null;
     // Se cierra el contexto para cortar las notas ya programadas
@@ -131,7 +166,7 @@ export default function MusicaNavidad() {
   useEffect(() => {
     if (!activo || silencio) return undefined;
     const alTocar = (e) => {
-      if (e.target?.closest?.(".musica-nav-btn")) return;
+      if (e.target?.closest?.(".musica-nav")) return;
       quitar();
       iniciar();
     };
@@ -142,7 +177,12 @@ export default function MusicaNavidad() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activo, silencio, cancion]);
 
-  useEffect(() => () => detener(), []);
+  useEffect(() => () => {
+    const a = audio.current;
+    a.mp3?.pause();
+    clearTimeout(a.timer);
+    a.ctx?.close?.().catch(() => {});
+  }, []);
 
   if (!activo) return null;
 
@@ -161,7 +201,12 @@ export default function MusicaNavidad() {
   return (
     <>
       <style>{`
-        .musica-nav-btn { position: fixed; left: 16px; bottom: 20px; z-index: 1600; width: 48px; height: 48px; border-radius: 50%;
+        .musica-nav { position: fixed; left: 16px; bottom: 20px; z-index: 1600; display: flex; align-items: center; gap: 0;
+          border-radius: 999px; background: rgba(255,255,255,.96); box-shadow: 0 8px 22px rgba(15,23,42,.18); }
+        .musica-nav-vol { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; color: #991b1b; font-size: 1rem; }
+        .musica-nav-vol input { width: 110px; accent-color: #dc2626; cursor: pointer; }
+        .musica-nav-vol span { font-size: 12px; font-weight: 700; color: #475569; min-width: 32px; text-align: right; }
+        .musica-nav-btn { flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%;
           border: 2px solid rgba(255,255,255,.85); background: linear-gradient(135deg,#dc2626,#991b1b); color: #fff; font-size: 1.25rem;
           display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 8px 22px rgba(153,27,27,.4); }
         .musica-nav-btn.on i { animation: musicaLatido 1.1s ease-in-out infinite; }
@@ -169,11 +214,21 @@ export default function MusicaNavidad() {
         @keyframes musicaLatido { 0%,100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(-8deg); } }
         @media (prefers-reduced-motion: reduce) { .musica-nav-btn.on i { animation: none; } }
       `}</style>
-      <button type="button" className={`musica-nav-btn ${sonando ? "on" : ""}`} onClick={alternar}
-        title={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}
-        aria-label={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}>
-        <i className={`bi ${sonando ? "bi-music-note-beamed" : "bi-volume-mute-fill"}`} />
-      </button>
+      <div className="musica-nav">
+        <button type="button" className={`musica-nav-btn ${sonando ? "on" : ""}`} onClick={alternar}
+          title={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}
+          aria-label={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}>
+          <i className={`bi ${sonando ? "bi-music-note-beamed" : "bi-volume-mute-fill"}`} />
+        </button>
+        {sonando && (
+          <label className="musica-nav-vol" title="Volumen de la música">
+            <i className={`bi ${volumen === 0 ? "bi-volume-off-fill" : volumen < 50 ? "bi-volume-down-fill" : "bi-volume-up-fill"}`} />
+            <input type="range" min="0" max="100" step="5" value={volumen}
+              onChange={(e) => cambiarVolumen(e.target.value)} aria-label="Volumen de la música navideña" />
+            <span>{volumen}%</span>
+          </label>
+        )}
+      </div>
     </>
   );
 }
