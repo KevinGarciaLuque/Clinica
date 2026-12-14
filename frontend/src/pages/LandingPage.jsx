@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import NieveNavidad from "../components/NieveNavidad";
+import MusicaNavidad from "../components/MusicaNavidad";
 import { esTemporadaNavidad } from "../utils/temporada";
 import { useNavigate } from "react-router-dom";
 import { motion, MotionConfig, useMotionValue, useSpring, useInView, animate } from "framer-motion";
@@ -294,6 +295,7 @@ export default function LandingPage({ hero3d = false }) {
   return (
     <MotionConfig reducedMotion="user">
       <NieveNavidad />
+      <MusicaNavidad />
       <style>{`
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
@@ -876,6 +878,30 @@ export default function LandingPage({ hero3d = false }) {
                   position: "relative", overflow: "hidden",
                 }}
               >
+                {navidad && plan.id === "semestral" && (
+                  <>
+                    {/* Moño navideño de regalo sobre el plan Avanzado */}
+                    <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: 8, background: "linear-gradient(180deg,#ef4444,#b91c1c)" }} />
+                    <svg aria-hidden="true" className="mono-navidad" viewBox="0 0 120 84" width="124" height="87"
+                      style={{ position: "absolute", top: -4, left: "50%", marginLeft: -62, zIndex: 2, filter: "drop-shadow(0 6px 8px rgba(153,27,27,.35))" }}>
+                      <defs>
+                        <linearGradient id="monoRojo" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0" stopColor="#f87171" /><stop offset=".5" stopColor="#dc2626" /><stop offset="1" stopColor="#991b1b" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M56 40 L40 80 L48 74 L54 82 L60 44 Z" fill="url(#monoRojo)" />
+                      <path d="M64 40 L80 80 L72 74 L66 82 L60 44 Z" fill="url(#monoRojo)" />
+                      <path d="M58 36 C40 6 8 8 10 30 C12 50 42 46 58 40 Z" fill="url(#monoRojo)" />
+                      <path d="M62 36 C80 6 112 8 110 30 C108 50 78 46 62 40 Z" fill="url(#monoRojo)" />
+                      <path d="M52 34 C40 20 22 18 20 28" stroke="#7f1d1d" strokeWidth="2.5" fill="none" strokeLinecap="round" opacity=".55" />
+                      <path d="M68 34 C80 20 98 18 100 28" stroke="#7f1d1d" strokeWidth="2.5" fill="none" strokeLinecap="round" opacity=".55" />
+                      <path d="M24 22 C30 16 40 16 46 22" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" opacity=".45" />
+                      <path d="M74 22 C80 16 90 16 96 22" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" opacity=".45" />
+                      <rect x="50" y="28" width="20" height="18" rx="7" fill="url(#monoRojo)" stroke="#991b1b" strokeWidth="1.5" />
+                      <ellipse cx="57" cy="33" rx="4" ry="2" fill="#fff" opacity=".5" />
+                    </svg>
+                  </>
+                )}
                 {plan.badge && (
                   <div style={{
                     position: "absolute", top: 16, right: -28,

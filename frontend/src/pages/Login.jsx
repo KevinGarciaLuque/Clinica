@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import NieveNavidad from "../components/NieveNavidad";
+import MusicaNavidad from "../components/MusicaNavidad";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useConfigSistema } from "../context/ConfigSistemaContext";
@@ -139,6 +140,7 @@ export default function Login() {
   return (
     <>
       <NieveNavidad />
+      <MusicaNavidad />
       <style>{`
         .login-bg {
           min-height: 100vh;
