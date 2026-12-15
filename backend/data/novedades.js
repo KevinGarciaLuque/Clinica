@@ -518,4 +518,14 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "hoja-analitica-evolucion",
+    version: "1.63",
+    titulo: "Vea cómo evolucionan los exámenes",
+    descripcion: "En la Hoja analítica cada examen muestra una mini gráfica y cuánto subió o bajó desde la visita anterior. Con «Ver evolución» verá la gráfica completa de un examen (por ejemplo, creatinina 0.5 → 0.9 → 1) y un resumen de los que más cambiaron.",
+    icono: "bi-graph-up-arrow",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];

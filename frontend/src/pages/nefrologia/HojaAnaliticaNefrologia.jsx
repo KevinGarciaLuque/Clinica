@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
+import { Tendencia, ModalEvolucion } from "../../components/nefrologia/EvolucionAnalitica";
+import { serieDe } from "../../utils/serieAnalitica";
 
 const COLOR = "#0891b2";
 const COLOR_D = "#0e7490";
@@ -44,6 +46,7 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
   const [editParamValor, setEditParamValor] = useState({ categoria: "", nombre: "", unidad: "" });
 
   const [modalColumna, setModalColumna] = useState(null); // { id?, fecha, encabezado }
+  const [evolucion, setEvolucion] = useState(null); // null | { id }
 
   // ── Buscador de paciente (cuando se entra sin paciente_id) ─────────────────
   const [buscarQ, setBuscarQ] = useState("");
@@ -347,6 +350,10 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
             onClick={() => setGestionOpen(v => !v)}>
             ⚙️ {gestionOpen ? "Cerrar gestión" : "Editar parámetros"}
           </button>
+          <button className="btn btn-sm" style={{ background: "#fff", border: `1px solid ${COLOR}`, color: COLOR_D, fontWeight: 600 }}
+            onClick={() => setEvolucion({ id: null })} disabled={!columnas.length}>
+            📈 Ver evolución
+          </button>
           <button className="btn btn-sm text-white" style={{ background: COLOR }} onClick={abrirNuevaColumna}>
             + Nueva fecha
           </button>
@@ -452,6 +459,7 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                   <thead>
                     <tr>
                       <th style={{ minWidth: 150 }}>Parámetro</th>
+                      <th style={{ minWidth: 112, textAlign: "center" }}>Evolución</th>
                       {columnas.map(col => (
                         <th key={col.id} style={{ minWidth: 100, textAlign: "center" }}>
                           <div className="d-flex flex-column align-items-center">
@@ -469,6 +477,9 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                     {items.map(p => (
                       <tr key={p.id}>
                         <td>{p.nombre}{p.unidad ? <span className="text-muted"> ({p.unidad})</span> : ""}</td>
+                        <td style={{ verticalAlign: "middle", textAlign: "center", padding: "2px 6px" }}>
+                          <Tendencia serie={serieDe(p, columnas)} onClick={() => setEvolucion({ id: p.id })} />
+                        </td>
                         {columnas.map(col => (
                           <td key={col.id} style={{ padding: 2 }}>
                             <input
@@ -490,6 +501,10 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
             </div>
           ))}
         </div>
+      )}
+
+      {evolucion && (
+        <ModalEvolucion parametros={parametros} columnas={columnas} inicialId={evolucion.id} onClose={() => setEvolucion(null)} />
       )}
 
       {/* ── Modal: nueva/editar columna (visita) ── */}
