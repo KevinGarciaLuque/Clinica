@@ -192,6 +192,7 @@ app.use("/api/resenas", require("./routes/resenas"));
 app.use("/api/database", require("./routes/database"));
 app.use("/api/galeria-estetica", require("./routes/galeriaEstetica"));
 app.use("/api/biopsias",        require("./routes/biopsias"));
+app.use("/api/inventario",      require("./routes/inventarioExtra")); // panel, kits y consumos (antes de /:id)
 app.use("/api/inventario",      require("./routes/inventario"));
 app.use("/api/recordatorios", require("./routes/recordatorios"));
 app.use("/api/crecimiento", require("./routes/crecimiento"));
@@ -1139,6 +1140,9 @@ cron.schedule("30 3 * * *", () => { require("./utils/limpiezaDatos").limpiarDato
 
 // ===== CRON: Aviso de almacenamiento al 80% / 100% (diario 08:15) =====
 cron.schedule("15 8 * * *", () => { require("./utils/almacenamiento").revisarTodas().catch((e) => console.error("❌ [CRON] almacenamiento:", e.message)); },
+  { timezone: "America/Tegucigalpa" });
+// Inventario: aviso de lotes por vencer (30 días) y vencidos, una vez por lote
+cron.schedule("40 8 * * *", () => { require("./utils/inventarioUtil").revisarVencimientos().catch((e) => console.error("❌ [CRON] inventario:", e.message)); },
   { timezone: "America/Tegucigalpa" });
 
 // ===== CRON: Facturación mensual de licencias (diario 06:10) =====

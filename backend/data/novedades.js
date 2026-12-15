@@ -488,4 +488,14 @@ module.exports = [
     audiencia: "MEDICOS",
     importante: true,
   },
+  {
+    clave: "inventario-profesional",
+    version: "1.60",
+    titulo: "Inventario más completo",
+    descripcion: "En Inventario verá un panel con el valor de lo que tiene, lo agotado, lo que se vence en 30 días y lo usado en el mes. Cada producto ahora puede llevar foto, precio de venta, presentación y ubicación. En la consulta hay una pestaña «Insumos» para anotar lo que usó con el paciente (también por kits), y el sistema le avisa cuando algo baja del mínimo o está por vencer.",
+    icono: "bi-box-seam",
+    audiencia: "TODOS",
+    importante: true,
+    modulos: ["inventario"],
+  },
 ];

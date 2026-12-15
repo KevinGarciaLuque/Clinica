@@ -1,6 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import api from "../api/api";
 import { ModalLotes, ModalTrazabilidad, AvisoVencimientos } from "../components/inventario/LotesInventario";
+import { ModalKits } from "../components/inventario/KitsInventario";
+
+const dinero = (n) => `Lps ${Number(n || 0).toLocaleString("es-HN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fotoSrc = (u) => (!u ? null : /^https?:/.test(u) ? u : `${import.meta.env.VITE_API_URL || ""}${u}`);
 
 /* ─── Colores ─────────────────────────────────────────────────────── */
 const C = {
@@ -25,8 +29,8 @@ const UNIDADES = ["unidad", "caja", "frasco", "ampolla", "rollo", "litro", "gram
 function StockBadge({ actual, minimo }) {
   const n = Number(actual);
   const m = Number(minimo);
-  const color = n === 0 ? C.danger : n <= m ? C.warning : C.success;
-  const label = n === 0 ? "Sin stock" : n <= m ? "Stock bajo" : "OK";
+  const color = n <= 0 ? C.danger : n <= m ? C.warning : C.success;
+  const label = n <= 0 ? "Sin stock" : n <= m ? "Stock bajo" : "OK";
   return (
     <span style={{
       background: color + "22", color, border: `1px solid ${color}55`,
@@ -51,9 +55,22 @@ function ModalItem({ item, onClose, onSaved }) {
     precio_costo:  item?.precio_costo  || "",
     proveedor:     item?.proveedor     || "",
     codigo:        item?.codigo        || "",
+    precio_venta:  item?.precio_venta  ?? "",
+    presentacion:  item?.presentacion  || "",
+    ubicacion:     item?.ubicacion     || "",
+    lote:          "",
+    vence:         "",
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr]       = useState("");
+  const [foto, setFoto]     = useState(null);       // archivo nuevo
+  const fotoUrl = item?.foto_url || null;
+  const [quitarFoto, setQuitarFoto] = useState(false);
+  const fotoLocal = useMemo(() => (foto ? URL.createObjectURL(foto) : null), [foto]);
+  useEffect(() => () => { if (fotoLocal) URL.revokeObjectURL(fotoLocal); }, [fotoLocal]);
+  const vistaFoto = fotoLocal || (!quitarFoto ? fotoSrc(fotoUrl) : null);
+  const margen = Number(form.precio_costo) > 0 && Number(form.precio_venta) > 0
+    ? Math.round(((Number(form.precio_venta) - Number(form.precio_costo)) / Number(form.precio_costo)) * 100) : null;
 
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
@@ -61,17 +78,37 @@ function ModalItem({ item, onClose, onSaved }) {
     if (!form.nombre.trim()) { setErr("El nombre es obligatorio"); return; }
     setSaving(true); setErr("");
     try {
+      let id = item?.id;
       if (isNew) {
-        await api.post("/inventario", form);
+        const r = await api.post("/inventario", form);
+        id = r.data.id;
       } else {
-        await api.put(`/inventario/${item.id}`, form);
+        const { lote: _l, vence: _v, ...resto } = form;
+        await api.put(`/inventario/${item.id}`, resto);
+      }
+      if (id && foto) {
+        const fd = new FormData();
+        fd.append("foto", foto);
+        await api.post(`/inventario/${id}/foto`, fd, { headers: { "Content-Type": "multipart/form-data" } })
+          .catch((e) => { throw new Error(e.response?.data?.msg || "Se guardó el producto, pero no la foto"); });
+      } else if (id && quitarFoto && fotoUrl) {
+        await api.delete(`/inventario/${id}/foto`).catch(() => {});
       }
       onSaved();
     } catch (e) {
-      setErr(e.response?.data?.msg || "Error al guardar");
+      setErr(e.response?.data?.msg || e.message || "Error al guardar");
     } finally {
       setSaving(false);
     }
+  };
+
+  const elegirFoto = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { setErr("La foto debe ser JPG, PNG o WEBP"); return; }
+    if (f.size > 5 * 1024 * 1024) { setErr("La foto no puede pasar de 5 MB"); return; }
+    setErr(""); setFoto(f); setQuitarFoto(false);
   };
 
   return (
@@ -87,6 +124,22 @@ function ModalItem({ item, onClose, onSaved }) {
           </div>
           <div className="modal-body">
             {err && <div className="alert alert-danger py-2 mb-3">{err}</div>}
+            <div className="d-flex gap-3 align-items-center mb-3">
+              <div style={{ width: 76, height: 76, borderRadius: 12, background: "#f1f5f9", border: `1px dashed ${C.border}`, overflow: "hidden", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {vistaFoto ? <img src={vistaFoto} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  : <i className="bi bi-image" style={{ fontSize: "1.6rem", color: "#94a3b8" }} />}
+              </div>
+              <div>
+                <label className="btn btn-sm btn-outline-primary mb-1">
+                  <i className="bi bi-camera me-1" />{vistaFoto ? "Cambiar foto" : "Agregar foto"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={elegirFoto} />
+                </label>
+                {vistaFoto && (
+                  <button type="button" className="btn btn-sm btn-link text-danger ms-1 mb-1" onClick={() => { setFoto(null); setQuitarFoto(true); }}>Quitar</button>
+                )}
+                <div className="text-muted" style={{ fontSize: "0.75rem" }}>Ayuda a reconocer el producto en el estante.</div>
+              </div>
+            </div>
             <div className="row g-3">
               <div className="col-12 col-md-8">
                 <label className="form-label fw-semibold">Nombre *</label>
@@ -114,23 +167,52 @@ function ModalItem({ item, onClose, onSaved }) {
                 </select>
               </div>
               <div className="col-6 col-md-4">
+                <label className="form-label fw-semibold">Presentación</label>
+                <input className="form-control" value={form.presentacion} onChange={set("presentacion")} placeholder="Ej. Caja x 100" />
+              </div>
+              <div className="col-6 col-md-4">
                 <label className="form-label fw-semibold">Precio costo</label>
                 <input className="form-control" type="number" min="0" step="0.01" value={form.precio_costo} onChange={set("precio_costo")} placeholder="0.00" />
               </div>
-              {isNew && (
-                <div className="col-6 col-md-4">
-                  <label className="form-label fw-semibold">Stock inicial</label>
-                  <input className="form-control" type="number" min="0" step="0.01" value={form.stock_actual} onChange={set("stock_actual")} />
-                </div>
-              )}
+              <div className="col-6 col-md-4">
+                <label className="form-label fw-semibold">Precio de venta</label>
+                <input className="form-control" type="number" min="0" step="0.01" value={form.precio_venta} onChange={set("precio_venta")} placeholder="0.00" />
+                {margen !== null && <div className="form-text" style={{ color: margen >= 0 ? C.success : C.danger }}>Ganancia: {margen}%</div>}
+              </div>
               <div className="col-6 col-md-4">
                 <label className="form-label fw-semibold">Stock mínimo</label>
                 <input className="form-control" type="number" min="0" step="0.01" value={form.stock_minimo} onChange={set("stock_minimo")} />
+                <div className="form-text">Avisamos cuando baje de aquí.</div>
+              </div>
+              <div className="col-6 col-md-4">
+                <label className="form-label fw-semibold">Ubicación</label>
+                <input className="form-control" value={form.ubicacion} onChange={set("ubicacion")} placeholder="Ej. Estante 2, gaveta B" />
               </div>
               <div className="col-12 col-md-8">
                 <label className="form-label fw-semibold">Proveedor</label>
                 <input className="form-control" value={form.proveedor} onChange={set("proveedor")} placeholder="Nombre del proveedor" />
               </div>
+              {isNew && (
+                <div className="col-12">
+                  <div style={{ background: "#f8fafc", border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}>
+                    <div className="fw-semibold mb-2" style={{ fontSize: "0.9rem" }}><i className="bi bi-box-arrow-in-down me-1" />Lo que tiene ahora</div>
+                    <div className="row g-2">
+                      <div className="col-4">
+                        <label className="form-label small mb-1">Cantidad</label>
+                        <input className="form-control" type="number" min="0" step="0.01" value={form.stock_actual} onChange={set("stock_actual")} />
+                      </div>
+                      <div className="col-4">
+                        <label className="form-label small mb-1">Lote <span className="text-muted">(opc.)</span></label>
+                        <input className="form-control" value={form.lote} onChange={set("lote")} placeholder="Ej. C1234A" disabled={!(Number(form.stock_actual) > 0)} />
+                      </div>
+                      <div className="col-4">
+                        <label className="form-label small mb-1">Vence</label>
+                        <input className="form-control" type="month" value={form.vence} onChange={set("vence")} disabled={!form.lote.trim() || !(Number(form.stock_actual) > 0)} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <div className="modal-footer">
@@ -257,7 +339,7 @@ function ModalMovimiento({ item, onClose, onSaved }) {
               <div className="mb-3">
                 <label className="form-label fw-semibold">¿De qué lote sale?</label>
                 <select className="form-select" value={loteId} onChange={e => setLoteId(e.target.value)}>
-                  <option value="">Sin indicar lote</option>
+                  <option value="">Automático (sale primero el que vence antes)</option>
                   {lotes.map(l => <option key={l.id} value={l.id}>Lote {l.lote}{l.vence ? ` · vence ${l.vence.slice(0, 7)}` : ""} · quedan {Number(l.cantidad)}</option>)}
                 </select>
               </div>
@@ -316,11 +398,11 @@ function ModalHistorial({ item, onClose }) {
             ) : movs.length === 0 ? (
               <div className="text-center py-4 text-muted">Sin movimientos registrados</div>
             ) : (
-              <table className="table table-sm table-hover mb-0">
+              <div className="table-responsive"><table className="table table-sm table-hover mb-0">
                 <thead style={{ background: "#f8f9fa" }}>
                   <tr>
                     <th>Fecha</th><th>Tipo</th><th>Cantidad</th>
-                    <th>Stock antes → después</th><th>Motivo</th><th>Usuario</th>
+                    <th>Stock antes → después</th><th>Motivo</th><th>Lote</th><th>Usuario</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -336,12 +418,16 @@ function ModalHistorial({ item, onClose }) {
                       </td>
                       <td style={{ fontWeight: 600 }}>{m.cantidad}</td>
                       <td style={{ fontSize: "0.8rem" }}>{m.stock_antes} → <strong>{m.stock_despues}</strong></td>
-                      <td style={{ fontSize: "0.8rem" }}>{m.motivo || "—"}</td>
+                      <td style={{ fontSize: "0.8rem" }}>
+                        {m.motivo || "—"}
+                        {m.pac_nombres && <div style={{ color: C.accent }}><i className="bi bi-person me-1" />{m.pac_nombres} {m.pac_apellidos}</div>}
+                      </td>
+                      <td style={{ fontSize: "0.8rem" }}>{m.lote || "—"}</td>
                       <td style={{ fontSize: "0.8rem" }}>{m.usu_nombres} {m.usu_apellidos}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
           <div className="modal-footer">
@@ -362,7 +448,10 @@ export default function Inventario() {
   const [q,          setQ]          = useState("");
   const [catFilter,  setCatFilter]  = useState("");
   const [bajoStock,  setBajoStock]  = useState(false);
+  const [agotados,   setAgotados]   = useState(false);
   const [categorias, setCategorias] = useState([]);
+  const [resumen,    setResumen]    = useState(null);
+  const [modalKits,  setModalKits]  = useState(false);
 
   const [modalItem,  setModalItem]  = useState(null); // null | {} | item
   const [modalMov,   setModalMov]   = useState(null); // item | null
@@ -378,6 +467,7 @@ export default function Inventario() {
     if (q.trim())      params.q = q.trim();
     if (catFilter)     params.categoria = catFilter;
     if (bajoStock)     params.bajo_stock = "1";
+    if (agotados)      params.agotados = "1";
     Promise.all([
       api.get("/inventario", { params }),
       api.get("/inventario/categorias"),
@@ -388,7 +478,8 @@ export default function Inventario() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [q, catFilter, bajoStock]);
+    api.get("/inventario/resumen").then((r) => setResumen(r.data.data)).catch(() => {});
+  }, [q, catFilter, bajoStock, agotados]);
 
   useEffect(() => {
     const t = setTimeout(cargar, q ? 350 : 0);
@@ -409,7 +500,19 @@ export default function Inventario() {
     }
   };
 
-  const bajoStockCount = items.filter(i => Number(i.stock_actual) <= Number(i.stock_minimo)).length;
+  const filtrando = q || catFilter || bajoStock || agotados;
+  const venceTxt = (f) => {
+    if (!f) return null;
+    const d = Math.round((new Date(f.slice(0, 10) + "T12:00:00") - new Date()) / 864e5);
+    const color = d < 0 ? C.danger : d <= 30 ? C.warning : C.muted;
+    return <span style={{ color, fontSize: "0.75rem", fontWeight: d <= 30 ? 600 : 400 }}><i className="bi bi-calendar-event me-1" />{d < 0 ? "Vencido" : `Vence ${f.slice(0, 7)}`}</span>;
+  };
+  const Foto = ({ it, size = 38 }) => (
+    <div style={{ width: size, height: size, borderRadius: 8, background: "#eef2f7", overflow: "hidden", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {it.foto_url ? <img src={fotoSrc(it.foto_url)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} loading="lazy" />
+        : <i className="bi bi-box-seam" style={{ color: "#94a3b8" }} />}
+    </div>
+  );
 
   return (
     <>
@@ -421,6 +524,16 @@ export default function Inventario() {
         .inv-row { border-bottom: 1px solid ${C.border}; transition: background .12s; }
         .inv-row:last-child { border-bottom: none; }
         .inv-row:hover { background: #f8faff; }
+        .inv-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+        .inv-kpi { background: #fff; border: 1px solid ${C.border}; border-radius: 12px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.04); }
+        .inv-kpi-btn { cursor: pointer; transition: transform .12s; }
+        .inv-kpi-btn:hover { transform: translateY(-1px); }
+        .inv-kpi-ico { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0; }
+        .inv-kpi-lbl { font-size: .74rem; color: ${C.muted}; font-weight: 600; }
+        .inv-kpi-val { font-size: 1.2rem; font-weight: 800; color: #0f172a; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .inv-kpi-sub { font-size: .72rem; color: ${C.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        @media (min-width: 1600px) { .inv-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+        @media (max-width: 767px) { .inv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .inv-kpi { padding: 10px; gap: 8px; } .inv-kpi-ico { width: 32px; height: 32px; font-size: 1rem; } .inv-kpi-val { font-size: 1rem; } }
         @media (max-width: 600px) { .inv-body { padding: 12px; } }
       `}</style>
 
@@ -438,6 +551,9 @@ export default function Inventario() {
               </p>
             </div>
             <div className="d-flex gap-2 flex-wrap">
+            <button className="btn btn-sm btn-outline-light" style={{ fontWeight: 600 }} onClick={() => setModalKits(true)}>
+              <i className="bi bi-box2-heart me-1" />Kits
+            </button>
             <button className="btn btn-sm btn-outline-light" style={{ fontWeight: 600 }} onClick={() => setModalTraza(true)}>
               <i className="bi bi-search me-1" />¿A quién se aplicó un lote?
             </button>
@@ -452,24 +568,55 @@ export default function Inventario() {
             </div>
           </div>
 
-          {/* Stats rápidas */}
-          <div className="d-flex gap-3 mt-3 flex-wrap">
-            {[
-              { label: "Total ítems", value: items.length,    icon: "bi-box-seam",         bg: "#2196f322" },
-              { label: "Bajo stock",  value: bajoStockCount,  icon: "bi-exclamation-triangle-fill", bg: "#f59e0b22", color: C.warning },
-            ].map(s => (
-              <div key={s.label} style={{ background: s.bg || "rgba(255,255,255,.1)", borderRadius: 10, padding: "8px 16px", minWidth: 110 }}>
-                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: s.color || "#fff" }}>
-                  <i className={`bi ${s.icon} me-1`} style={{ fontSize: "1rem" }} />
-                  {s.value}
-                </div>
-                <div style={{ fontSize: "0.73rem", opacity: 0.8 }}>{s.label}</div>
-              </div>
-            ))}
-          </div>
         </div>
 
         <div className="inv-body">
+          {resumen && (
+            <>
+              <div className="inv-kpis mb-3">
+                {[
+                  { k: "valor", label: "Valor del inventario", value: dinero(resumen.valor_costo), sub: resumen.valor_venta > 0 ? `A precio de venta: ${dinero(resumen.valor_venta)}` : `${resumen.productos} productos`, icon: "bi-cash-stack", color: "#2563eb" },
+                  { k: "agotados", label: "Agotados", value: resumen.agotados, sub: "Ver cuáles", icon: "bi-x-octagon", color: C.danger, on: agotados, click: () => { setAgotados((a) => !a); setBajoStock(false); } },
+                  { k: "bajo", label: "Stock bajo", value: resumen.bajo, sub: "Por reponer", icon: "bi-exclamation-triangle", color: C.warning, on: bajoStock, click: () => { setBajoStock((b) => !b); setAgotados(false); } },
+                  { k: "vence", label: "Vencen en 30 días", value: resumen.por_vencer, sub: resumen.vencidos ? `${resumen.vencidos} lote(s) ya vencidos` : "Lotes con existencia", icon: "bi-calendar-x", color: resumen.vencidos ? C.danger : "#a855f7" },
+                  { k: "consumo", label: "Usado este mes", value: dinero(resumen.consumo_mes), sub: `${resumen.productos_usados_mes} productos distintos`, icon: "bi-graph-down-arrow", color: "#0d9488" },
+                  { k: "compras", label: "Entradas este mes", value: dinero(resumen.entradas_mes), sub: "Compras y reposición", icon: "bi-cart-check", color: C.success },
+                ].map((t) => (
+                  <div key={t.k} className={`inv-kpi${t.click ? " inv-kpi-btn" : ""}`} onClick={t.click} role={t.click ? "button" : undefined}
+                    style={{ borderColor: t.on ? t.color : undefined, boxShadow: t.on ? `0 0 0 2px ${t.color}33` : undefined }}>
+                    <div className="inv-kpi-ico" style={{ background: t.color + "18", color: t.color }}><i className={`bi ${t.icon}`} /></div>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="inv-kpi-lbl">{t.label}</div>
+                      <div className="inv-kpi-val">{t.value}</div>
+                      <div className="inv-kpi-sub">{t.sub}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {resumen.sin_costo > 0 && resumen.productos > 0 && (
+                <div className="text-muted mb-2" style={{ fontSize: "0.78rem" }}>
+                  <i className="bi bi-info-circle me-1" />{resumen.sin_costo} producto(s) no tienen precio de costo y no suman al valor.
+                </div>
+              )}
+              {resumen.mas_usados?.length > 0 && (
+                <div className="inv-card mb-3 p-3">
+                  <div className="fw-semibold mb-2" style={{ fontSize: "0.88rem" }}><i className="bi bi-bar-chart me-1" />Lo más usado este mes</div>
+                  {resumen.mas_usados.map((m) => {
+                    const max = resumen.mas_usados[0].cantidad || 1;
+                    return (
+                      <div key={m.id} className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: "0.82rem" }}>
+                        <div style={{ width: "38%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.nombre}</div>
+                        <div style={{ flex: 1, background: "#eef2f7", borderRadius: 6, height: 8 }}>
+                          <div style={{ width: `${Math.max(4, (m.cantidad / max) * 100)}%`, background: "#0d9488", height: 8, borderRadius: 6 }} />
+                        </div>
+                        <div style={{ whiteSpace: "nowrap", color: C.muted }}>{m.cantidad} {m.unidad_medida}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
           <AvisoVencimientos onVer={(itemId) => { const it = items.find(x => x.id === itemId); if (it) setModalLotes(it); }} />
           {/* Filtros */}
           <div className="d-flex gap-2 flex-wrap mb-3">
@@ -497,10 +644,23 @@ export default function Inventario() {
                 color: bajoStock ? C.warning : "#555",
                 fontWeight: 600,
               }}
-              onClick={() => setBajoStock(b => !b)}
+              onClick={() => { setBajoStock(b => !b); setAgotados(false); }}
             >
               <i className="bi bi-exclamation-triangle me-1" />
               Bajo stock
+            </button>
+            <button
+              className="btn btn-sm"
+              style={{
+                background: agotados ? C.danger + "18" : "#f8f9fa",
+                border: `1px solid ${agotados ? C.danger : C.border}`,
+                color: agotados ? C.danger : "#555",
+                fontWeight: 600,
+              }}
+              onClick={() => { setAgotados(a => !a); setBajoStock(false); }}
+            >
+              <i className="bi bi-x-octagon me-1" />
+              Agotados
             </button>
           </div>
 
@@ -511,8 +671,8 @@ export default function Inventario() {
             ) : items.length === 0 ? (
               <div className="text-center py-5 text-muted">
                 <i className="bi bi-boxes" style={{ fontSize: "2.5rem", opacity: 0.3 }} />
-                <p className="mt-2 mb-0">No hay ítems{q || catFilter || bajoStock ? " con esos filtros" : ""}.</p>
-                {!q && !catFilter && !bajoStock && (
+                <p className="mt-2 mb-0">No hay ítems{filtrando ? " con esos filtros" : ""}.</p>
+                {!filtrando && (
                   <button className="btn btn-sm btn-primary mt-3" onClick={() => setModalItem({})}>
                     <i className="bi bi-plus-lg me-1" />Agregar primer ítem
                   </button>
@@ -525,11 +685,11 @@ export default function Inventario() {
                   <table className="table table-sm mb-0">
                     <thead style={{ background: "#f8f9fa" }}>
                       <tr>
-                        <th>Nombre</th>
+                        <th>Producto</th>
                         <th>Categoría</th>
                         <th>Stock</th>
-                        <th>Unidad</th>
-                        <th>Proveedor</th>
+                        <th>Ubicación</th>
+                        <th>Precio</th>
                         <th style={{ textAlign: "right" }}>Acciones</th>
                       </tr>
                     </thead>
@@ -537,13 +697,27 @@ export default function Inventario() {
                       {items.map(it => (
                         <tr key={it.id} className="inv-row">
                           <td>
-                            <div style={{ fontWeight: 500 }}>{it.nombre}</div>
-                            {it.codigo && <div style={{ fontSize: "0.75rem", color: C.muted }}>{it.codigo}</div>}
+                            <div className="d-flex align-items-center gap-2">
+                              <Foto it={it} />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 500 }}>{it.nombre}</div>
+                                <div style={{ fontSize: "0.75rem", color: C.muted }}>
+                                  {[it.codigo, it.presentacion].filter(Boolean).join(" · ")}
+                                </div>
+                                {venceTxt(it.proximo_vence)}
+                              </div>
+                            </div>
                           </td>
                           <td style={{ fontSize: "0.82rem" }}>{it.categoria || <span className="text-muted">—</span>}</td>
-                          <td><StockBadge actual={it.stock_actual} minimo={it.stock_minimo} /></td>
-                          <td style={{ fontSize: "0.82rem" }}>{it.unidad_medida}</td>
-                          <td style={{ fontSize: "0.82rem" }}>{it.proveedor || <span className="text-muted">—</span>}</td>
+                          <td>
+                            <StockBadge actual={it.stock_actual} minimo={it.stock_minimo} />
+                            <div style={{ fontSize: "0.72rem", color: C.muted }}>{it.unidad_medida}</div>
+                          </td>
+                          <td style={{ fontSize: "0.82rem" }}>{it.ubicacion || <span className="text-muted">—</span>}</td>
+                          <td style={{ fontSize: "0.8rem", whiteSpace: "nowrap" }}>
+                            {it.precio_costo != null && Number(it.precio_costo) > 0 ? <div>Costo {dinero(it.precio_costo)}</div> : <span className="text-muted">—</span>}
+                            {it.precio_venta != null && Number(it.precio_venta) > 0 && <div style={{ color: C.success }}>Venta {dinero(it.precio_venta)}</div>}
+                          </td>
                           <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                             <button className="btn btn-xs btn-outline-success me-1" title="Entrada/Salida" onClick={() => setModalMov(it)}>
                               <i className="bi bi-arrow-left-right" />
@@ -571,11 +745,15 @@ export default function Inventario() {
                 <div className="d-md-none">
                   {items.map(it => (
                     <div key={it.id} className="inv-row p-3">
-                      <div className="d-flex justify-content-between align-items-start">
-                        <div>
+                      <div className="d-flex gap-2 align-items-start">
+                        <Foto it={it} size={46} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 600 }}>{it.nombre}</div>
-                          {it.codigo && <div style={{ fontSize: "0.75rem", color: C.muted }}>{it.codigo}</div>}
-                          {it.categoria && <div style={{ fontSize: "0.78rem", color: C.muted }}>{it.categoria}</div>}
+                          <div style={{ fontSize: "0.75rem", color: C.muted }}>
+                            {[it.codigo, it.presentacion, it.categoria].filter(Boolean).join(" · ")}
+                          </div>
+                          {it.ubicacion && <div style={{ fontSize: "0.75rem", color: C.muted }}><i className="bi bi-geo-alt me-1" />{it.ubicacion}</div>}
+                          {venceTxt(it.proximo_vence)}
                         </div>
                         <StockBadge actual={it.stock_actual} minimo={it.stock_minimo} />
                       </div>
@@ -625,6 +803,7 @@ export default function Inventario() {
       )}
       {modalLotes && <ModalLotes item={modalLotes} onClose={() => setModalLotes(null)} />}
       {modalTraza && <ModalTrazabilidad onClose={() => setModalTraza(false)} />}
+      {modalKits && <ModalKits onClose={() => setModalKits(false)} />}
 
       {/* Confirmar eliminar */}
       {confirmDel && (

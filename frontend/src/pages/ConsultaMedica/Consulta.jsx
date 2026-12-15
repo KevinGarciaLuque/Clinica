@@ -27,6 +27,7 @@ import EstudiosTab from "./EstudiosTab";
 import AntecedentesTab from "./AntecedentesTab";
 import DermaTab from "./DermaTab";
 import DocumentosTab from "./DocumentosTab";
+import InsumosConsulta from "../../components/inventario/InsumosConsulta";
 import EcocardiogramaTab, { PrintEco } from "./EcocardiogramaTab";
 import NutricionTab from "./NutricionTab";
 import { descargarBlob, compartirEnTelefono, imprimirHtml, errorDeBlob } from "../../utils/descargarPdf";
@@ -669,6 +670,7 @@ export default function Consulta() {
     { id: "estudios",     icon: "bi-eyedropper",       label: "Estudios" },
     { id: "antecedentes", icon: "bi-folder2-open",     label: "Antecedentes" },
     { id: "documentos",   icon: "bi-paperclip",        label: "Documentos" },
+    ...(modulos.some(m => m.clave === "inventario") ? [{ id: "insumos", icon: "bi-box-seam", label: "Insumos" }] : []),
   ];
 
   return (
@@ -1019,6 +1021,17 @@ export default function Consulta() {
             <div style={ocultoSi("documentos")}><DocumentosTab
               historiaId={hid}
               pacienteId={paciente?.id || pacId}
+              firmada={soloLectura}
+              onAutoSave={async () => handleSave(false)}
+            /></div>
+          )}
+
+          {/* ── Insumos usados (inventario) ── */}
+          {visitada("insumos") && pidBorr && (
+            <div style={ocultoSi("insumos")}><InsumosConsulta
+              historiaId={hid}
+              citaId={citaEf}
+              pacienteId={pidBorr}
               firmada={soloLectura}
               onAutoSave={async () => handleSave(false)}
             /></div>
