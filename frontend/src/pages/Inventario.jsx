@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import api from "../api/api";
 import { ModalLotes, ModalTrazabilidad, AvisoVencimientos } from "../components/inventario/LotesInventario";
 import { ModalKits } from "../components/inventario/KitsInventario";
@@ -229,8 +230,8 @@ function ModalItem({ item, onClose, onSaved }) {
 }
 
 /* ─── Modal movimiento ────────────────────────────────────────────── */
-function ModalMovimiento({ item, onClose, onSaved }) {
-  const [tipo,      setTipo]      = useState("ENTRADA");
+function ModalMovimiento({ item, onClose, onSaved, tipoInicial = "ENTRADA" }) {
+  const [tipo,      setTipo]      = useState(tipoInicial);
   const [cantidad,  setCantidad]  = useState("");
   const [motivo,    setMotivo]    = useState("");
   const [referencia,setReferencia]= useState("");
@@ -256,11 +257,12 @@ function ModalMovimiento({ item, onClose, onSaved }) {
     if (!cantidad || Number(cantidad) <= 0) { setErr("Ingresa una cantidad válida"); return; }
     setSaving(true); setErr("");
     try {
-      await api.post(`/inventario/${item.id}/movimiento`, {
+      const r = await api.post(`/inventario/${item.id}/movimiento`, {
         tipo, cantidad: Number(cantidad), motivo, referencia,
         ...(tipo === "ENTRADA" && lote.trim() ? { lote: lote.trim(), vence: vence || null } : {}),
         ...(tipo === "SALIDA" && loteId ? { lote_id: Number(loteId) } : {}),
       });
+      if (r.data?.avisos?.length) window.alert(r.data.avisos.join("\n"));
       onSaved();
     } catch (e) {
       setErr(e.response?.data?.msg || "Error al registrar movimiento");
@@ -340,8 +342,13 @@ function ModalMovimiento({ item, onClose, onSaved }) {
                 <label className="form-label fw-semibold">¿De qué lote sale?</label>
                 <select className="form-select" value={loteId} onChange={e => setLoteId(e.target.value)}>
                   <option value="">Automático (sale primero el que vence antes)</option>
-                  {lotes.map(l => <option key={l.id} value={l.id}>Lote {l.lote}{l.vence ? ` · vence ${l.vence.slice(0, 7)}` : ""} · quedan {Number(l.cantidad)}</option>)}
+                  {lotes.map(l => <option key={l.id} value={l.id}>{Number(l.dias) < 0 ? "⚠ VENCIDO · " : ""}Lote {l.lote}{l.vence ? ` · vence ${l.vence.slice(0, 7)}` : ""} · quedan {Number(l.cantidad)}</option>)}
                 </select>
+                {lotes.find(l => String(l.id) === loteId && Number(l.dias) < 0) && (
+                  <div className="form-text fw-semibold" style={{ color: C.danger }}>
+                    <i className="bi bi-exclamation-octagon me-1" />Ese lote está vencido. Si lo va a desechar, use «Dar de baja por vencimiento» en Lotes.
+                  </div>
+                )}
               </div>
             )}
             <div className="mb-3">
@@ -452,6 +459,10 @@ export default function Inventario() {
   const [categorias, setCategorias] = useState([]);
   const [resumen,    setResumen]    = useState(null);
   const [modalKits,  setModalKits]  = useState(false);
+  const [movTipo,    setMovTipo]    = useState("ENTRADA");
+  const [revAviso,   setRevAviso]   = useState(0);
+  const [params, setParams] = useSearchParams();
+  const verVencimientos = params.get("vencimientos") === "1";
 
   const [modalItem,  setModalItem]  = useState(null); // null | {} | item
   const [modalMov,   setModalMov]   = useState(null); // item | null
@@ -485,6 +496,20 @@ export default function Inventario() {
     const t = setTimeout(cargar, q ? 350 : 0);
     return () => clearTimeout(t);
   }, [cargar, q]);
+
+  // Desde la campanita: ?item=ID&accion=entrada|lotes abre ese producto; ?vencimientos=1 abre la lista
+  useEffect(() => {
+    const id = Number(params.get("item"));
+    const accion = params.get("accion");
+    if (!id) return;
+    api.get(`/inventario/${id}`).then((r) => {
+      const it = r.data.data;
+      if (!it) return;
+      if (accion === "entrada") { setMovTipo("ENTRADA"); setModalMov(it); }
+      else setModalLotes(it);
+    }).catch(() => {});
+    setParams((p) => { const n = new URLSearchParams(p); n.delete("item"); n.delete("accion"); return n; }, { replace: true });
+  }, [params, setParams]);
 
   const eliminar = async () => {
     if (!confirmDel) return;
@@ -593,6 +618,11 @@ export default function Inventario() {
                   </div>
                 ))}
               </div>
+              {resumen.bajas_vencidos_mes > 0 && (
+                <div className="mb-2" style={{ fontSize: "0.78rem", color: C.danger }}>
+                  <i className="bi bi-trash3 me-1" />Este mes se dieron de baja por vencimiento productos por {dinero(resumen.bajas_vencidos_mes)}.
+                </div>
+              )}
               {resumen.sin_costo > 0 && resumen.productos > 0 && (
                 <div className="text-muted mb-2" style={{ fontSize: "0.78rem" }}>
                   <i className="bi bi-info-circle me-1" />{resumen.sin_costo} producto(s) no tienen precio de costo y no suman al valor.
@@ -617,7 +647,8 @@ export default function Inventario() {
               )}
             </>
           )}
-          <AvisoVencimientos onVer={(itemId) => { const it = items.find(x => x.id === itemId); if (it) setModalLotes(it); }} />
+          <AvisoVencimientos key={`${verVencimientos ? "v" : "n"}${revAviso}`} abiertoInicial={verVencimientos}
+            onVer={(itemId) => { api.get(`/inventario/${itemId}`).then((r) => r.data.data && setModalLotes(r.data.data)).catch(() => {}); }} />
           {/* Filtros */}
           <div className="d-flex gap-2 flex-wrap mb-3">
             <input
@@ -719,7 +750,7 @@ export default function Inventario() {
                             {it.precio_venta != null && Number(it.precio_venta) > 0 && <div style={{ color: C.success }}>Venta {dinero(it.precio_venta)}</div>}
                           </td>
                           <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                            <button className="btn btn-xs btn-outline-success me-1" title="Entrada/Salida" onClick={() => setModalMov(it)}>
+                            <button className="btn btn-xs btn-outline-success me-1" title="Entrada/Salida" onClick={() => { setMovTipo("ENTRADA"); setModalMov(it); }}>
                               <i className="bi bi-arrow-left-right" />
                             </button>
                             <button className="btn btn-xs btn-outline-info me-1" title="Lotes y vencimientos" onClick={() => setModalLotes(it)}>
@@ -758,7 +789,7 @@ export default function Inventario() {
                         <StockBadge actual={it.stock_actual} minimo={it.stock_minimo} />
                       </div>
                       <div className="d-flex gap-1 mt-2">
-                        <button className="btn btn-xs btn-outline-success flex-fill" onClick={() => setModalMov(it)}>
+                        <button className="btn btn-xs btn-outline-success flex-fill" onClick={() => { setMovTipo("ENTRADA"); setModalMov(it); }}>
                           <i className="bi bi-arrow-left-right me-1" />Mover
                         </button>
                         <button className="btn btn-xs btn-outline-info flex-fill" onClick={() => setModalLotes(it)}>
@@ -794,6 +825,7 @@ export default function Inventario() {
       {modalMov && (
         <ModalMovimiento
           item={modalMov}
+          tipoInicial={movTipo}
           onClose={() => setModalMov(null)}
           onSaved={() => { setModalMov(null); cargar(); }}
         />
@@ -801,7 +833,7 @@ export default function Inventario() {
       {modalHist && (
         <ModalHistorial item={modalHist} onClose={() => setModalHist(null)} />
       )}
-      {modalLotes && <ModalLotes item={modalLotes} onClose={() => setModalLotes(null)} />}
+      {modalLotes && <ModalLotes item={modalLotes} onClose={() => setModalLotes(null)} onCambio={() => { cargar(); setRevAviso((n) => n + 1); }} />}
       {modalTraza && <ModalTrazabilidad onClose={() => setModalTraza(false)} />}
       {modalKits && <ModalKits onClose={() => setModalKits(false)} />}
 

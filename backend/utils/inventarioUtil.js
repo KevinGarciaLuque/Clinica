@@ -88,13 +88,14 @@ const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
 /**
  * Saca `cantidad` de un producto dentro de una transacción ya abierta (conn).
- * Si se indica lote, sale de ese lote; si no, de los lotes que vencen primero.
+ * Si se indica lote, sale de ese lote; si no, de los lotes vigentes que vencen primero.
+ * Los lotes vencidos solo se usan si no queda otra cosa, y se informan en vencidosUsados.
  * Lo que no alcanza a cubrirse con lotes sale "sin lote". Deja un movimiento por cada parte.
  * permitirNegativo: en la consulta el producto ya se usó, así que se registra aunque falte stock.
  * Devuelve { item, antes, despues, partes: [{ lote_id, cantidad, mov_id }] }.
  */
 async function descontar(conn, { cid, itemId, cantidad, loteId = null, usuarioId, motivo, referencia = null,
-  pacienteId = null, historiaId = null, permitirNegativo = false }) {
+  pacienteId = null, historiaId = null, permitirNegativo = false, sinVencidos = false }) {
   const cant = r2(cantidad);
   const [[item]] = await conn.query(
     "SELECT id, nombre, unidad_medida, stock_actual, stock_minimo FROM inventario_items WHERE id = ? AND clinica_id = ? FOR UPDATE",
@@ -105,23 +106,43 @@ async function descontar(conn, { cid, itemId, cantidad, loteId = null, usuarioId
     const e = new Error(`Stock insuficiente: quedan ${antesTotal} ${item.unidad_medida}`); e.status = 409; throw e;
   }
 
-  // Reparto entre lotes
+  // Reparto entre lotes. Orden: lotes vigentes (el que vence antes primero), luego lo que no tiene
+  // lote y, solo si no queda otra cosa, los lotes ya vencidos (con aviso).
   const partes = [];
+  const vencidosUsados = [];
   let resta = cant;
   if (loteId) {
     const [[l]] = await conn.query(
-      "SELECT id, cantidad FROM inventario_lotes WHERE id = ? AND item_id = ? AND clinica_id = ? FOR UPDATE", [loteId, item.id, cid]);
-    if (l) { partes.push({ lote_id: l.id, cantidad: resta }); resta = 0; }
+      `SELECT id, lote, DATE_FORMAT(vence,'%Y-%m-%d') AS vence, (vence IS NOT NULL AND vence < CURDATE()) AS vencido, cantidad
+       FROM inventario_lotes WHERE id = ? AND item_id = ? AND clinica_id = ? FOR UPDATE`, [loteId, item.id, cid]);
+    if (l) {
+      partes.push({ lote_id: l.id, cantidad: resta });
+      if (Number(l.vencido)) vencidosUsados.push({ lote: l.lote, vence: l.vence });
+      resta = 0;
+    }
   } else {
     const [lotes] = await conn.query(
-      `SELECT id, cantidad FROM inventario_lotes WHERE item_id = ? AND clinica_id = ? AND cantidad > 0
+      `SELECT id, lote, DATE_FORMAT(vence,'%Y-%m-%d') AS vence, (vence IS NOT NULL AND vence < CURDATE()) AS vencido, cantidad
+       FROM inventario_lotes WHERE item_id = ? AND clinica_id = ? AND cantidad > 0
        ORDER BY vence IS NULL, vence, id FOR UPDATE`, [item.id, cid]);
-    for (const l of lotes) {
-      if (resta <= 0) break;
+    const tomar = (l) => {
+      if (resta <= 0) return;
       const toma = Math.min(resta, Number(l.cantidad));
+      if (toma <= 0) return;
       partes.push({ lote_id: l.id, cantidad: r2(toma) });
+      if (Number(l.vencido)) vencidosUsados.push({ lote: l.lote, vence: l.vence });
+      resta = r2(resta - toma);
+    };
+    lotes.filter((l) => !Number(l.vencido)).forEach(tomar);
+    // Unidades del producto que no están en ningún lote
+    const enLotes = lotes.reduce((a, l) => a + Number(l.cantidad), 0);
+    const sinLote = r2(Math.max(antesTotal - enLotes, 0));
+    if (resta > 0 && sinLote > 0) {
+      const toma = Math.min(resta, sinLote);
+      partes.push({ lote_id: null, cantidad: r2(toma) });
       resta = r2(resta - toma);
     }
+    if (!sinVencidos) lotes.filter((l) => Number(l.vencido)).forEach(tomar);
   }
   if (resta > 0) partes.push({ lote_id: null, cantidad: resta });
 
@@ -141,7 +162,7 @@ async function descontar(conn, { cid, itemId, cantidad, loteId = null, usuarioId
     p.mov_id = mv.insertId;
   }
   await conn.query("UPDATE inventario_items SET stock_actual = ? WHERE id = ?", [stock, item.id]);
-  return { item, antes: antesTotal, despues: stock, partes };
+  return { item, antes: antesTotal, despues: stock, partes, vencidosUsados };
 }
 
 /** Devuelve al stock (y a su lote) lo que se había sacado. */
@@ -170,17 +191,22 @@ async function destinatarios(cid) {
   return u;
 }
 
-async function notificar(cid, { tipo, titulo, mensaje, correo = false, tag }) {
+async function notificar(cid, { tipo, titulo, mensaje, correo = false, tag, enlace = "/inventario" }) {
   const usuarios = await destinatarios(cid);
   if (!usuarios.length) return 0;
   const sse = require("./sseManager");
   const webPush = require("./webPush");
+  // «enlace» lleva al producto desde la campanita (si la columna aún no existe, se guarda sin él)
   await pool.query(
-    "INSERT INTO notificaciones_usuario (usuario_id, clinica_id, tipo, mensaje) VALUES ?",
-    [usuarios.map((u) => [u.id, cid, tipo, mensaje.slice(0, 300)])]).catch((e) => console.warn("[inventario] notificación:", e.message));
-  for (const u of usuarios) sse.notifyUser(u.id, "notificacion_portal", { tipo, mensaje });
+    "INSERT INTO notificaciones_usuario (usuario_id, clinica_id, tipo, mensaje, enlace) VALUES ?",
+    [usuarios.map((u) => [u.id, cid, tipo, mensaje.slice(0, 300), enlace])])
+    .catch(() => pool.query(
+      "INSERT INTO notificaciones_usuario (usuario_id, clinica_id, tipo, mensaje) VALUES ?",
+      [usuarios.map((u) => [u.id, cid, tipo, mensaje.slice(0, 300)])]))
+    .catch((e) => console.warn("[inventario] notificación:", e.message));
+  for (const u of usuarios) sse.notifyUser(u.id, "notificacion_portal", { tipo, mensaje, enlace });
   await webPush.sendToUsers(pool, usuarios.map((u) => u.id), {
-    title: titulo, body: mensaje, tag: tag || tipo, data: { tipo, url: "/inventario" },
+    title: titulo, body: mensaje, tag: tag || tipo, data: { tipo, url: enlace },
   }).catch(() => {});
   if (correo) {
     const { enviarEmail } = require("./mailer");
@@ -191,7 +217,7 @@ async function notificar(cid, { tipo, titulo, mensaje, correo = false, tag }) {
         to: u.email,
         subject: titulo,
         html: `<p>Hola ${esc(u.nombres)},</p><p>${esc(mensaje).replace(/\n/g, "<br>")}</p>
-               <p><a href="${urlPublica()}/inventario" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Abrir inventario</a></p>`,
+               <p><a href="${urlPublica()}${enlace}" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Abrir inventario</a></p>`,
       }).catch((e) => console.warn("[inventario] correo:", e.message));
     }
   }
@@ -217,6 +243,7 @@ async function avisarBajoStock(cid, item, antes, despues) {
       tipo: "INVENTARIO_STOCK",
       titulo: agotado ? "Producto agotado" : "Producto en bajo stock",
       mensaje, tag: `inv_stock_${item.id}`,
+      enlace: `/inventario?item=${item.id}&accion=entrada`,
     });
   } catch (e) {
     console.warn("[inventario] aviso de stock:", e.message);
@@ -237,7 +264,7 @@ async function revisarVencimientos() {
   for (const { clinica_id: cid } of clinicas) {
     try {
       const [lotes] = await pool.query(
-        `SELECT l.id, l.lote, DATE_FORMAT(l.vence,'%d/%m/%Y') AS vence, l.cantidad, DATEDIFF(l.vence, CURDATE()) AS dias,
+        `SELECT l.id, l.item_id, l.lote, DATE_FORMAT(l.vence,'%d/%m/%Y') AS vence, l.cantidad, DATEDIFF(l.vence, CURDATE()) AS dias,
                 i.nombre, i.unidad_medida
          FROM inventario_lotes l JOIN inventario_items i ON i.id = l.item_id
          WHERE l.clinica_id = ? AND l.cantidad > 0 AND l.vence IS NOT NULL AND l.vence <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
@@ -261,6 +288,10 @@ async function revisarVencimientos() {
         titulo: vencidos.length ? "Hay productos vencidos en el inventario" : "Productos por vencer en el inventario",
         mensaje: resumen,
         tag: `inv_vence_${cid}`,
+        // Un solo producto: abre sus lotes. Varios: abre la lista de vencimientos.
+        enlace: new Set(nuevos.map((l) => l.item_id)).size === 1
+          ? `/inventario?item=${nuevos[0].item_id}&accion=lotes`
+          : "/inventario?vencimientos=1",
       });
       // El correo lleva la lista completa
       const { enviarEmail } = require("./mailer");
@@ -275,7 +306,7 @@ async function revisarVencimientos() {
             html: `<p>Hola ${esc(u.nombres)},</p><p>Estos lotes de su inventario necesitan atención:</p>
                    <p>${nuevos.map((l) => esc(linea(l))).join("<br>")}</p>
                    <p>Úselos primero o retírelos si ya vencieron.</p>
-                   <p><a href="${urlPublica()}/inventario" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Abrir inventario</a></p>`,
+                   <p><a href="${urlPublica()}/inventario?vencimientos=1" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Abrir inventario</a></p>`,
           }).catch((e) => console.warn("[inventario] correo vencimientos:", e.message));
         }
       }

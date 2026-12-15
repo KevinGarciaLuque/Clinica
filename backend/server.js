@@ -344,6 +344,11 @@ const pool = require("./db");
         FOREIGN KEY (cita_id) REFERENCES citas(id) ON DELETE SET NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
+    {
+      // Enlace opcional: a dónde lleva el aviso al tocarlo en la campanita
+      const [nuCols] = await pool.query("SHOW COLUMNS FROM notificaciones_usuario LIKE 'enlace'");
+      if (!nuCols.length) await pool.query("ALTER TABLE notificaciones_usuario ADD COLUMN enlace VARCHAR(255) NULL");
+    }
     console.log("✅ [auto-migrate] notificaciones_usuario OK");
 
     // Suscripciones Web Push por usuario

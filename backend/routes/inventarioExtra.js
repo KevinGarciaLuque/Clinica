@@ -42,14 +42,16 @@ router.get("/resumen", auth(), async (req, res) => {
     // Las devoluciones por corrección no cuentan como compra.
     const [[m]] = await pool.query(
       `SELECT COALESCE(SUM(CASE WHEN m.tipo='ENTRADA' AND (m.motivo IS NULL OR m.motivo NOT LIKE 'Devuelto%') THEN m.cantidad * COALESCE(i.precio_costo,0) END),0) AS entradas_valor,
-              COALESCE(SUM(CASE WHEN m.tipo='SALIDA' THEN m.cantidad * COALESCE(i.precio_costo,0) END),0) AS salidas_valor,
-              COUNT(DISTINCT CASE WHEN m.tipo='SALIDA' THEN m.item_id END) AS productos_usados
+              COALESCE(SUM(CASE WHEN m.tipo='SALIDA' AND (m.motivo IS NULL OR m.motivo NOT LIKE 'Baja por vencimiento%') THEN m.cantidad * COALESCE(i.precio_costo,0) END),0) AS salidas_valor,
+              COALESCE(SUM(CASE WHEN m.tipo='SALIDA' AND m.motivo LIKE 'Baja por vencimiento%' THEN m.cantidad * COALESCE(i.precio_costo,0) END),0) AS bajas_valor,
+              COUNT(DISTINCT CASE WHEN m.tipo='SALIDA' AND (m.motivo IS NULL OR m.motivo NOT LIKE 'Baja por vencimiento%') THEN m.item_id END) AS productos_usados
        FROM inventario_movimientos m JOIN inventario_items i ON i.id = m.item_id
        WHERE m.clinica_id = ? AND m.creado_en >= DATE_FORMAT(CURDATE(), '%Y-%m-01')`, [cid]);
     const [top] = await pool.query(
       `SELECT i.id, i.nombre, i.unidad_medida, SUM(m.cantidad) AS cantidad
        FROM inventario_movimientos m JOIN inventario_items i ON i.id = m.item_id
        WHERE m.clinica_id = ? AND m.tipo = 'SALIDA' AND m.creado_en >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+         AND (m.motivo IS NULL OR m.motivo NOT LIKE 'Baja por vencimiento%')
        GROUP BY i.id ORDER BY cantidad DESC LIMIT 5`, [cid]);
     const n = (x) => Number(x || 0);
     res.json({
@@ -58,7 +60,7 @@ router.get("/resumen", auth(), async (req, res) => {
         productos: n(t.productos), agotados: n(t.agotados), bajo: n(t.bajo), sin_costo: n(t.sin_costo),
         valor_costo: r2(t.valor_costo), valor_venta: r2(t.valor_venta),
         vencidos: n(v.vencidos), por_vencer: n(v.por_vencer),
-        entradas_mes: r2(m.entradas_valor), consumo_mes: r2(m.salidas_valor), productos_usados_mes: n(m.productos_usados),
+        entradas_mes: r2(m.entradas_valor), consumo_mes: r2(m.salidas_valor), bajas_vencidos_mes: r2(m.bajas_valor), productos_usados_mes: n(m.productos_usados),
         mas_usados: top.map((x) => ({ ...x, cantidad: Number(x.cantidad) })),
       },
     });
@@ -253,6 +255,7 @@ router.post("/consumos", auth(...ROLES_USO), async (req, res) => {
            VALUES (?,?,?,?,?,?,?,?,?)`,
           [cid, pac.id, q.historiaId, q.citaId, ln.item_id, p.lote_id, ln.kit_id, p.cantidad, req.user.id]);
       }
+      for (const v of r.vencidosUsados) avisos.push(`Ojo: «${r.item.nombre}» salió del lote ${v.lote}, que está vencido. Revise que no se haya aplicado un producto vencido.`);
       if (r.despues < 0) avisos.push(`«${r.item.nombre}» quedó en ${r.despues} ${r.item.unidad_medida}: revise el stock en Inventario.`);
       cruces.push(r);
     }

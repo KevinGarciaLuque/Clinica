@@ -498,4 +498,14 @@ module.exports = [
     importante: true,
     modulos: ["inventario"],
   },
+  {
+    clave: "inventario-vencidos-baja",
+    version: "1.61",
+    titulo: "Lotes vencidos y avisos que llevan al producto",
+    descripcion: "Los lotes vencidos ya no se usan solos en la consulta ni en las salidas, y en Lotes aparece el botón «Dar de baja por vencimiento». Al tocar un aviso de inventario en la campanita, se abre directo el producto o sus lotes.",
+    icono: "bi-calendar-x",
+    audiencia: "TODOS",
+    importante: false,
+    modulos: ["inventario"],
+  },
 ];

@@ -33,32 +33,67 @@ function Marco({ titulo, icono, onClose, children, ancho = 640 }) {
 }
 
 /** Lotes de un producto, con su vencimiento y a quién se aplicó cada uno */
-export function ModalLotes({ item, onClose }) {
+export function ModalLotes({ item, onClose, onCambio }) {
   const [lotes, setLotes] = useState(null);
   const [traza, setTraza] = useState(null); // lote abierto
+  const [recarga, setRecarga] = useState(0);
+  const [bajando, setBajando] = useState(null);
+  const [msg, setMsg] = useState(null);
   useEffect(() => {
     api.get(`/inventario/${item.id}/lotes`).then((r) => setLotes(r.data.data || [])).catch(() => setLotes([]));
-  }, [item.id]);
+  }, [item.id, recarga]);
+
+  const darDeBaja = async (l) => {
+    const cant = Number(l.cantidad);
+    if (!window.confirm(`¿Dar de baja el lote ${l.lote}? Se sacarán ${cant} ${item.unidad_medida} del inventario como pérdida por vencimiento.`)) return;
+    setBajando(l.id); setMsg(null);
+    try {
+      await api.post(`/inventario/${item.id}/movimiento`, { tipo: "SALIDA", cantidad: cant, lote_id: l.id, baja_vencido: true });
+      setMsg({ t: "success", m: `Lote ${l.lote} dado de baja.` });
+      setRecarga((n) => n + 1);
+      onCambio?.();
+    } catch (e) {
+      setMsg({ t: "danger", m: e.response?.data?.msg || "No se pudo dar de baja" });
+    } finally {
+      setBajando(null);
+    }
+  };
+
   if (traza) return <ModalTrazabilidad loteInicial={traza} onClose={() => setTraza(null)} />;
   return (
     <Marco titulo={`Lotes — ${item.nombre}`} icono="bi-upc-scan" onClose={onClose}>
+      {msg && <div className={`alert alert-${msg.t} py-2 small`}>{msg.m}</div>}
       {lotes === null ? <div className="text-center py-4"><span className="spinner-border spinner-border-sm" /></div>
         : lotes.length === 0 ? (
           <div className="text-muted text-center py-3" style={{ fontSize: "0.9rem" }}>
             Este producto no tiene lotes. Al registrar una <strong>Entrada</strong>, escriba el lote y su vencimiento.
           </div>
-        ) : lotes.map((l) => (
-          <div key={l.id} className="d-flex align-items-center gap-2 flex-wrap py-2" style={{ borderBottom: "1px solid #f1f5f9", opacity: Number(l.cantidad) > 0 ? 1 : 0.55 }}>
-            <div style={{ flex: "1 1 160px", minWidth: 0 }}>
-              <div style={{ fontWeight: 700 }}>Lote {l.lote}</div>
-              <div className="text-muted" style={{ fontSize: "0.8rem" }}>Vence: {fechaCorta(l.vence)} · Quedan {Number(l.cantidad)} {item.unidad_medida}</div>
+        ) : lotes.map((l) => {
+          const vencido = l.vence && Number(l.dias) < 0 && Number(l.cantidad) > 0;
+          return (
+            <div key={l.id} className="d-flex align-items-center gap-2 flex-wrap py-2"
+              style={{ borderBottom: "1px solid #f1f5f9", opacity: Number(l.cantidad) > 0 ? 1 : 0.55, background: vencido ? "#fef2f2" : undefined, borderRadius: vencido ? 8 : 0, padding: vencido ? "8px" : undefined }}>
+              <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                <div style={{ fontWeight: 700 }}>Lote {l.lote}</div>
+                <div className="text-muted" style={{ fontSize: "0.8rem" }}>Vence: {fechaCorta(l.vence)} · Quedan {Number(l.cantidad)} {item.unidad_medida}</div>
+              </div>
+              <EstadoVence dias={l.dias} vence={l.vence} />
+              {vencido && (
+                <button className="btn btn-sm btn-danger" onClick={() => darDeBaja(l)} disabled={bajando === l.id}>
+                  {bajando === l.id ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="bi bi-trash3 me-1" />}Dar de baja por vencimiento
+                </button>
+              )}
+              <button className="btn btn-sm btn-outline-primary" onClick={() => setTraza(l.lote)}>
+                <i className="bi bi-people me-1" />¿A quién se aplicó?
+              </button>
             </div>
-            <EstadoVence dias={l.dias} vence={l.vence} />
-            <button className="btn btn-sm btn-outline-primary" onClick={() => setTraza(l.lote)}>
-              <i className="bi bi-people me-1" />¿A quién se aplicó?
-            </button>
-          </div>
-        ))}
+          );
+        })}
+      {lotes?.some((l) => l.vence && Number(l.dias) < 0 && Number(l.cantidad) > 0) && (
+        <div className="text-muted mt-2" style={{ fontSize: "0.78rem" }}>
+          <i className="bi bi-info-circle me-1" />Los lotes vencidos ya no se usan solos en las salidas ni en la consulta. Dar de baja los saca del inventario y lo registra como pérdida del mes.
+        </div>
+      )}
     </Marco>
   );
 }
@@ -114,9 +149,9 @@ export function ModalTrazabilidad({ loteInicial = "", onClose }) {
 }
 
 /** Aviso arriba del inventario: lotes vencidos o que vencen en 60 días */
-export function AvisoVencimientos({ onVer }) {
+export function AvisoVencimientos({ onVer, abiertoInicial = false }) {
   const [lotes, setLotes] = useState([]);
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(abiertoInicial);
   useEffect(() => {
     api.get("/inventario/lotes/alertas").then((r) => setLotes(r.data.data || [])).catch(() => {});
   }, []);
@@ -140,7 +175,7 @@ export function AvisoVencimientos({ onVer }) {
               <span style={{ flex: "1 1 180px" }}><strong>{l.nombre}</strong> · lote {l.lote} · quedan {Number(l.cantidad)} {l.unidad_medida}</span>
               <span className="text-muted">{fechaCorta(l.vence)}</span>
               <EstadoVence dias={l.dias} vence={l.vence} />
-              {onVer && <button className="btn btn-sm btn-link p-0" onClick={() => onVer(l.item_id)}>Ver</button>}
+              {onVer && <button className="btn btn-sm btn-link p-0" onClick={() => onVer(l.item_id)}>{Number(l.dias) < 0 ? "Ver / dar de baja" : "Ver"}</button>}
             </div>
           ))}
         </div>

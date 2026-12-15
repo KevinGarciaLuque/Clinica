@@ -125,9 +125,14 @@ export default function InsumosConsulta({ historiaId, citaId, pacienteId, firmad
                 <label className="form-label small fw-semibold mb-1">Lote</label>
                 <select className="form-select form-select-sm" value={loteId} onChange={(e) => setLoteId(e.target.value)} disabled={!lotes.length}>
                   <option value="">{lotes.length ? "Automático (vence primero)" : "—"}</option>
-                  {lotes.map((l) => <option key={l.id} value={l.id}>{l.lote}{l.vence ? ` · ${l.vence.slice(0, 7)}` : ""} · {Number(l.cantidad)}</option>)}
+                  {lotes.map((l) => <option key={l.id} value={l.id}>{Number(l.dias) < 0 ? "⚠ VENCIDO · " : ""}{l.lote}{l.vence ? ` · ${l.vence.slice(0, 7)}` : ""} · {Number(l.cantidad)}</option>)}
                 </select>
               </div>
+              {lotes.find((l) => String(l.id) === loteId && Number(l.dias) < 0) && (
+                <div className="col-12 small fw-semibold" style={{ color: "#b91c1c" }}>
+                  <i className="bi bi-exclamation-octagon me-1" />Ese lote está vencido. No debería aplicarse a un paciente.
+                </div>
+              )}
               {prod && Number(cantidad) > Number(prod.stock_actual) && (
                 <div className="col-12 small" style={{ color: "#b45309" }}>
                   <i className="bi bi-exclamation-triangle me-1" />En inventario solo hay {Number(prod.stock_actual)}. Se anotará igual y quedará en negativo.

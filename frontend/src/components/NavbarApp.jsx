@@ -126,6 +126,7 @@ export default function NavbarApp({ onMenuClick }) {
               mensaje: d.mensaje,
               paciente_id: d.paciente_id || null,
               cita_id: d.cita_id || null,
+              enlace: d.enlace || null,
               creado_en: new Date().toISOString(),
               _live: true,
             }, ...prev];
@@ -975,7 +976,7 @@ export default function NavbarApp({ onMenuClick }) {
                                 </button>
                               ) : esInventario ? (
                                 <button
-                                  onClick={() => { marcarNotifPortalLeida(n.id); setShowRespuestasDD(false); navigate("/inventario"); }}
+                                  onClick={() => { marcarNotifPortalLeida(n.id); setShowRespuestasDD(false); navigate(n.enlace || (n.tipo === "INVENTARIO_VENCE" ? "/inventario?vencimientos=1" : "/inventario")); }}
                                   style={{
                                     background: "rgba(251,191,36,.15)", border: "1px solid rgba(251,191,36,.35)",
                                     borderRadius: 6, padding: "4px 10px", color: "#fbbf24",
@@ -983,7 +984,7 @@ export default function NavbarApp({ onMenuClick }) {
                                     display: "flex", alignItems: "center", gap: 4,
                                   }}
                                 >
-                                  <i className="bi bi-box-seam" />Ver inventario
+                                  <i className="bi bi-box-seam" />{n.tipo === "INVENTARIO_VENCE" ? "Ver lotes" : "Ver producto"}
                                 </button>
                               ) : esRecepcion ? (
                                 <button

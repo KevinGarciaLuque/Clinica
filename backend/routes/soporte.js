@@ -297,7 +297,7 @@ router.put("/mis-respuestas/:id/leer", auth(), async (req, res) => {
 router.get("/notificaciones-portal", auth(), async (req, res) => {
   try {
     const [rows] = await pool.query(
-      `SELECT id, tipo, mensaje, paciente_id, cita_id, creado_en
+      `SELECT *
        FROM notificaciones_usuario
        WHERE usuario_id = ? AND leida = 0
        ORDER BY creado_en DESC

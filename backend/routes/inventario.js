@@ -344,12 +344,16 @@ router.post("/:id/movimiento", auth("SUPER_ADMIN", "ADMIN", "MEDICO", "RECEPCION
     const cant = Number(cantidad);
 
     if (tipo === "SALIDA") {
+      // Baja por vencimiento: sale del lote vencido indicado y se registra como pérdida
+      const baja = !!req.body.baja_vencido && !!loteId;
       const r = await descontar(conn, {
-        cid, itemId: req.params.id, cantidad: cant, loteId, usuarioId: req.user.id, motivo, referencia,
+        cid, itemId: req.params.id, cantidad: cant, loteId, usuarioId: req.user.id, referencia,
+        motivo: baja ? `Baja por vencimiento${motivo ? ` — ${motivo}` : ""}` : motivo,
       });
       await conn.commit();
       aviso = { item: r.item, antes: r.antes, despues: r.despues };
-      res.status(201).json({ ok: true, id: r.partes[r.partes.length - 1]?.mov_id, stock_despues: r.despues, partes: r.partes });
+      const avisos = baja ? [] : r.vencidosUsados.map((v) => `Ojo: salió del lote ${v.lote}, que está vencido${v.vence ? ` (${v.vence.slice(0, 7)})` : ""}.`);
+      res.status(201).json({ ok: true, id: r.partes[r.partes.length - 1]?.mov_id, stock_despues: r.despues, partes: r.partes, avisos });
     } else {
       const [[item]] = await conn.query(
         "SELECT id, nombre, unidad_medida, stock_actual, stock_minimo FROM inventario_items WHERE id = ? AND clinica_id = ? FOR UPDATE",
