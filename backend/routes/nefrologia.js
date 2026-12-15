@@ -50,8 +50,14 @@ async function ensureTablas() {
       INDEX idx_han_fecha(fecha)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  // Rango normal del examen (texto: "0.3-0.7", "<1", "135-145 / 3.5-5" para los dobles como Na/K)
+  const [colRango] = await pool.query("SHOW COLUMNS FROM catalogo_parametros_nefrologia LIKE 'rango'");
+  if (!colRango.length) await pool.query("ALTER TABLE catalogo_parametros_nefrologia ADD COLUMN rango VARCHAR(120) NULL");
 }
-ensureTablas().catch(() => {});
+let tablasListas = null;
+const asegurar = () => { if (!tablasListas) tablasListas = ensureTablas().catch((e) => { tablasListas = null; throw e; }); return tablasListas; };
+asegurar().catch(() => {});
+const rangoDe = (v) => (v === undefined ? undefined : (String(v || "").trim().slice(0, 120) || null));
 
 // ─── Parámetros por defecto (tomados de la hoja analítica del servicio) ───────
 const DEFAULT_PARAMETROS = [
@@ -113,9 +119,10 @@ async function seedParametrosSiVacio(clinicaId) {
 router.get("/parametros", auth(...ROLES), async (req, res) => {
   try {
     const cid = req.user.clinica_id;
+    await asegurar();
     await seedParametrosSiVacio(cid);
     const [rows] = await pool.query(
-      `SELECT id, categoria, nombre, unidad, orden, activo
+      `SELECT id, categoria, nombre, unidad, rango, orden, activo
        FROM catalogo_parametros_nefrologia
        WHERE clinica_id = ? AND activo = 1
        ORDER BY orden ASC, categoria ASC`,
@@ -133,14 +140,15 @@ router.post("/parametros", auth(...ROLES_ESCRITURA), async (req, res) => {
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ ok: false, msg: "El nombre es obligatorio" });
     }
+    await asegurar();
     const [[{ maxOrden }]] = await pool.query(
       "SELECT COALESCE(MAX(orden), 0) AS maxOrden FROM catalogo_parametros_nefrologia WHERE clinica_id = ?",
       [cid]
     );
     const [r] = await pool.query(
-      `INSERT INTO catalogo_parametros_nefrologia (clinica_id, categoria, nombre, unidad, orden)
-       VALUES (?, ?, ?, ?, ?)`,
-      [cid, (categoria || "General").trim(), nombre.trim(), unidad ? unidad.trim() : null, maxOrden + 1]
+      `INSERT INTO catalogo_parametros_nefrologia (clinica_id, categoria, nombre, unidad, rango, orden)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [cid, (categoria || "General").trim(), nombre.trim(), unidad ? unidad.trim() : null, rangoDe(req.body.rango) ?? null, maxOrden + 1]
     );
     res.status(201).json({ ok: true, id: r.insertId });
   } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
@@ -154,11 +162,13 @@ router.put("/parametros/:id", auth(...ROLES_ESCRITURA), async (req, res) => {
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ ok: false, msg: "El nombre es obligatorio" });
     }
+    await asegurar();
+    const rango = rangoDe(req.body.rango); // solo se cambia si viene en el pedido
     await pool.query(
       `UPDATE catalogo_parametros_nefrologia
-       SET categoria = ?, nombre = ?, unidad = ?
+       SET categoria = ?, nombre = ?, unidad = ?${rango !== undefined ? ", rango = ?" : ""}
        WHERE id = ? AND clinica_id = ?`,
-      [(categoria || "General").trim(), nombre.trim(), unidad ? unidad.trim() : null, req.params.id, cid]
+      [(categoria || "General").trim(), nombre.trim(), unidad ? unidad.trim() : null, ...(rango !== undefined ? [rango] : []), req.params.id, cid]
     );
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }

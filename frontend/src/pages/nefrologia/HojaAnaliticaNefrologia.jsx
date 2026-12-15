@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
 import { Tendencia, ModalEvolucion } from "../../components/nefrologia/EvolucionAnalitica";
-import { serieDe } from "../../utils/serieAnalitica";
+import { estadoCelda, detalleCelda, rangosDe, textoRango, partesDe } from "../../utils/serieAnalitica";
 
 const COLOR = "#0891b2";
 const COLOR_D = "#0e7490";
@@ -41,9 +41,9 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
   const [msg, setMsg] = useState(null);
 
   const [gestionOpen, setGestionOpen] = useState(false);
-  const [nuevoParam, setNuevoParam] = useState({ categoria: "", nombre: "", unidad: "" });
+  const [nuevoParam, setNuevoParam] = useState({ categoria: "", nombre: "", unidad: "", rango: "" });
   const [editParamId, setEditParamId] = useState(null);
-  const [editParamValor, setEditParamValor] = useState({ categoria: "", nombre: "", unidad: "" });
+  const [editParamValor, setEditParamValor] = useState({ categoria: "", nombre: "", unidad: "", rango: "" });
 
   const [modalColumna, setModalColumna] = useState(null); // { id?, fecha, encabezado }
   const [evolucion, setEvolucion] = useState(null); // null | { id }
@@ -160,7 +160,7 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
     if (!nuevoParam.nombre.trim()) return;
     try {
       await api.post("/nefrologia/parametros", nuevoParam);
-      setNuevoParam({ categoria: nuevoParam.categoria, nombre: "", unidad: "" });
+      setNuevoParam({ categoria: nuevoParam.categoria, nombre: "", unidad: "", rango: "" });
       cargar();
     } catch {
       flash("No se pudo agregar el parámetro", "error");
@@ -389,15 +389,22 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                           <input className="form-control form-control-sm" style={{ width: 70 }}
                             value={editParamValor.unidad || ""}
                             onChange={e => setEditParamValor(v => ({ ...v, unidad: e.target.value }))} placeholder="Unidad" />
+                          <input className="form-control form-control-sm" style={{ width: 130 }}
+                            value={editParamValor.rango || ""}
+                            onChange={e => setEditParamValor(v => ({ ...v, rango: e.target.value }))}
+                            placeholder={partesDe(editParamValor).length > 1 ? "Normal: 135-145 / 3.5-5" : "Normal: 0.3-0.7"} title="Rango normal" />
                           <button className="btn btn-sm btn-success" onClick={() => guardarEdicionParametro(p.id)}>✓</button>
                           <button className="btn btn-sm btn-secondary" onClick={() => setEditParamId(null)}>✕</button>
                         </>
                       ) : (
                         <>
-                          <span style={{ minWidth: 140, flex: 1 }}>{p.nombre}{p.unidad ? ` (${p.unidad})` : ""}</span>
+                          <span style={{ minWidth: 140, flex: 1 }}>
+                            {p.nombre}{p.unidad ? ` (${p.unidad})` : ""}
+                            {p.rango ? <span style={{ fontSize: 11, color: "#16a34a" }}> · normal {p.rango}</span> : <span style={{ fontSize: 11, color: "#94a3b8" }}> · sin rango</span>}
+                          </span>
                           <button className="btn btn-sm btn-light" disabled={idx === 0} onClick={() => moverParametro(p.id, "arriba")}>↑</button>
                           <button className="btn btn-sm btn-light" disabled={idx === items.length - 1} onClick={() => moverParametro(p.id, "abajo")}>↓</button>
-                          <button className="btn btn-sm btn-light" onClick={() => { setEditParamId(p.id); setEditParamValor({ categoria: p.categoria, nombre: p.nombre, unidad: p.unidad || "" }); }}>✎</button>
+                          <button className="btn btn-sm btn-light" onClick={() => { setEditParamId(p.id); setEditParamValor({ categoria: p.categoria, nombre: p.nombre, unidad: p.unidad || "", rango: p.rango || "" }); }}>✎</button>
                           <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarParametro(p.id)}>🗑</button>
                         </>
                       )}
@@ -405,6 +412,9 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                   ))}
                 </div>
               ))}
+            </div>
+            <div className="mt-2" style={{ fontSize: 12, color: "#64748b" }}>
+              <i className="bi bi-info-circle me-1" />Rango normal: escriba <strong>0.3-0.7</strong>, <strong>&lt;1</strong> o <strong>&gt;60</strong>. En los exámenes dobles (Na/K, BUN/Cr…) separe cada parte con «/»: <strong>135-145 / 3.5-5</strong>. Los valores fuera de rango salen en rojo (alto) o azul (bajo).
             </div>
             <hr />
             <div className="d-flex gap-2 align-items-end flex-wrap">
@@ -425,6 +435,12 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                 <label className="form-label" style={{ fontSize: 12 }}>Unidad (opcional)</label>
                 <input className="form-control form-control-sm" style={{ width: 100 }}
                   value={nuevoParam.unidad} onChange={e => setNuevoParam(v => ({ ...v, unidad: e.target.value }))} placeholder="mg/dL" />
+              </div>
+              <div>
+                <label className="form-label" style={{ fontSize: 12 }}>Rango normal (opcional)</label>
+                <input className="form-control form-control-sm" style={{ width: 150 }}
+                  value={nuevoParam.rango} onChange={e => setNuevoParam(v => ({ ...v, rango: e.target.value }))}
+                  placeholder={partesDe(nuevoParam).length > 1 ? "135-145 / 3.5-5" : "0.3-0.7"} />
               </div>
               <button className="btn btn-sm text-white" style={{ background: COLOR }} onClick={agregarParametro}>+ Agregar</button>
             </div>
@@ -476,15 +492,23 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                   <tbody>
                     {items.map(p => (
                       <tr key={p.id}>
-                        <td>{p.nombre}{p.unidad ? <span className="text-muted"> ({p.unidad})</span> : ""}</td>
+                        <td>
+                          {p.nombre}{p.unidad ? <span className="text-muted"> ({p.unidad})</span> : ""}
+                          {p.rango && <div style={{ fontSize: 10.5, color: "#16a34a", fontWeight: 400 }}>Normal: {rangosDe(p).map((r) => textoRango(r) || "—").join(" / ")}</div>}
+                        </td>
                         <td style={{ verticalAlign: "middle", textAlign: "center", padding: "2px 6px" }}>
-                          <Tendencia serie={serieDe(p, columnas)} onClick={() => setEvolucion({ id: p.id })} />
+                          <Tendencia param={p} columnas={columnas} onClick={() => setEvolucion({ id: p.id })} />
                         </td>
                         {columnas.map(col => (
-                          <td key={col.id} style={{ padding: 2 }}>
+                          <td key={col.id} style={{ padding: 2, background: { alto: "#fee2e2", bajo: "#dbeafe" }[estadoCelda(p, (col.valores || {})[p.id])] }}
+                            title={detalleCelda(p, (col.valores || {})[p.id])}>
                             <input
                               className="form-control form-control-sm text-center"
-                              style={{ border: "none", background: "transparent" }}
+                              style={{
+                                border: "none", background: "transparent",
+                                color: { alto: "#b91c1c", bajo: "#1d4ed8" }[estadoCelda(p, (col.valores || {})[p.id])],
+                                fontWeight: estadoCelda(p, (col.valores || {})[p.id]) ? 700 : undefined,
+                              }}
                               defaultValue={(col.valores || {})[p.id] ?? ""}
                               onBlur={e => {
                                 const val = e.target.value;

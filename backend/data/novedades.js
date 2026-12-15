@@ -528,4 +528,14 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "hoja-analitica-rangos-normales",
+    version: "1.64",
+    titulo: "Rangos normales en la Hoja analítica",
+    descripcion: "En «Editar parámetros» puede poner el rango normal de cada examen (por ejemplo 0.3-0.7, o 135-145 / 3.5-5 para Na/K). Los valores fuera de rango se marcan en rojo (alto) o azul (bajo), y en «Ver evolución» la gráfica muestra la franja normal.",
+    icono: "bi-rulers",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];
