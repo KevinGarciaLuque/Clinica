@@ -10,6 +10,13 @@ const COLOR_D = "#0e7490";
 const BG_LIGHT = "#ecfeff";
 const BORDER = "#a5f3fc";
 
+// Las columnas JSON pueden llegar como texto según la base de datos
+const comoObjeto = (v) => {
+  if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  if (typeof v === "string") { try { const o = JSON.parse(v); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } }
+  return {};
+};
+
 // Superficie corporal (Mosteller) con peso en kg y talla en cm
 const calcSC = (peso, talla) => {
   const p = Number(String(peso || "").replace(",", "."));
@@ -83,7 +90,7 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
       ]);
       if (pacRes.status === "fulfilled") setPaciente(pacRes.value.data.data || pacRes.value.data);
       if (paramRes.status === "fulfilled") setParametros(paramRes.value.data.data || []);
-      if (hojaRes.status === "fulfilled") setColumnas(hojaRes.value.data.data || []);
+      if (hojaRes.status === "fulfilled") setColumnas((hojaRes.value.data.data || []).map((c) => ({ ...c, valores: comoObjeto(c.valores), encabezado: comoObjeto(c.encabezado) })));
     } catch {
       flash("No se pudo cargar la hoja analítica", "error");
     } finally {
@@ -104,7 +111,7 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
 
   // ── Celdas de valores ──────────────────────────────────────────────────────
   const guardarValor = async (columna, parametroId, valor) => {
-    const nuevosValores = { ...(columna.valores || {}), [parametroId]: valor };
+    const nuevosValores = { ...comoObjeto(columna.valores), [parametroId]: valor };
     setColumnas(cols => cols.map(c => c.id === columna.id ? { ...c, valores: nuevosValores } : c));
     try {
       await api.put(`/nefrologia/hoja-analitica/${columna.id}`, { valores: nuevosValores });
@@ -318,8 +325,14 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
           font-weight: 500;
           white-space: nowrap;
         }
+        .hoja-nefro-card table input.hoja-celda {
+          border: 1px dashed #cbd5e1; background: #fff; border-radius: 6px; cursor: text; min-height: 30px;
+        }
+        .hoja-nefro-card table input.hoja-celda:hover { border-color: ${COLOR}; }
+        .hoja-nefro-card table input.hoja-celda::placeholder { color: #cbd5e1; }
         .hoja-nefro-card table input.form-control:focus {
           background: ${BG_LIGHT} !important;
+          border: 1px solid ${COLOR} !important;
           box-shadow: none;
         }
         .hoja-nefro-card .col-actions {
@@ -448,6 +461,13 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
         </div>
       )}
 
+      {columnas.length > 0 && !loading && (
+        <div className="mb-2" style={{ fontSize: 12.5, color: "#475569" }}>
+          <i className="bi bi-pencil-square me-1" style={{ color: COLOR }} />
+          Toque una casilla y escriba el resultado; se guarda solo al pasar a otra casilla. Para otra fecha use <strong>+ Nueva fecha</strong>.
+        </div>
+      )}
+
       {/* ── Grid de categorías: 2 columnas en pantallas anchas, 1 en móvil ── */}
       {loading ? (
         <div className="text-center text-muted py-5">Cargando…</div>
@@ -503,9 +523,9 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
                           <td key={col.id} style={{ padding: 2, background: { alto: "#fee2e2", bajo: "#dbeafe" }[estadoCelda(p, (col.valores || {})[p.id])] }}
                             title={detalleCelda(p, (col.valores || {})[p.id])}>
                             <input
-                              className="form-control form-control-sm text-center"
+                              className="form-control form-control-sm text-center hoja-celda"
+                              placeholder="—"
                               style={{
-                                border: "none", background: "transparent",
                                 color: { alto: "#b91c1c", bajo: "#1d4ed8" }[estadoCelda(p, (col.valores || {})[p.id])],
                                 fontWeight: estadoCelda(p, (col.valores || {})[p.id]) ? 700 : undefined,
                               }}

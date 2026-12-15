@@ -219,6 +219,23 @@ router.delete("/parametros/:id", auth(...ROLES_ESCRITURA), async (req, res) => {
 //  HOJA ANALÍTICA (columnas = fechas)
 // ═══════════════════════════════════════════════════════════════════════════
 
+/**
+ * Algunas bases devuelven las columnas JSON como texto: se convierten a objeto.
+ * También se descartan los restos de un error anterior (el texto se guardaba letra por letra:
+ * claves con un solo signo como "{", "}", ":" o comillas).
+ */
+function aObjeto(v) {
+  let o = v;
+  if (typeof o === "string") { try { o = JSON.parse(o); } catch { o = {}; } }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+  const limpio = {};
+  for (const [k, val] of Object.entries(o)) {
+    if (typeof val === "string" && val.length === 1 && /[{}":,\[\]]/.test(val)) continue;
+    limpio[k] = val;
+  }
+  return limpio;
+}
+
 // GET /api/nefrologia/hoja-analitica?paciente_id=
 router.get("/hoja-analitica", auth(...ROLES), async (req, res) => {
   try {
@@ -233,7 +250,7 @@ router.get("/hoja-analitica", auth(...ROLES), async (req, res) => {
        ORDER BY fecha ASC, id ASC`,
       [cid, pid]
     );
-    res.json({ ok: true, data: rows });
+    res.json({ ok: true, data: rows.map((r) => ({ ...r, encabezado: aObjeto(r.encabezado), valores: aObjeto(r.valores) })) });
   } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
 });
 
