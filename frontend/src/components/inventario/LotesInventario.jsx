@@ -18,8 +18,8 @@ export function EstadoVence({ dias, vence }) {
 
 function Marco({ titulo, icono, onClose, children, ancho = 640 }) {
   return (
-    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }} onClick={onClose}>
-      <div className="modal-dialog modal-dialog-scrollable" style={{ maxWidth: ancho }} onClick={(e) => e.stopPropagation()}>
+    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }}>
+      <div className="modal-dialog modal-dialog-scrollable" style={{ maxWidth: ancho }}>
         <div className="modal-content">
           <div className="modal-header" style={{ background: "#1a2744", color: "#fff" }}>
             <h5 className="modal-title" style={{ fontSize: "1rem" }}><i className={`bi ${icono} me-2`} />{titulo}</h5>

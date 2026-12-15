@@ -112,8 +112,8 @@ function ModalItem({ item, onClose, onSaved }) {
   };
 
   return (
-    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }} onClick={onClose}>
-      <div className="modal-dialog modal-lg modal-dialog-scrollable" onClick={e => e.stopPropagation()}>
+    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }}>
+      <div className="modal-dialog modal-lg modal-dialog-scrollable">
         <div className="modal-content">
           <div className="modal-header" style={{ background: "#1a2744", color: "#fff" }}>
             <h5 className="modal-title">
@@ -272,8 +272,8 @@ function ModalMovimiento({ item, onClose, onSaved }) {
   const sel = TIPOS.find(t => t.v === tipo);
 
   return (
-    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }} onClick={onClose}>
-      <div className="modal-dialog" onClick={e => e.stopPropagation()}>
+    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }}>
+      <div className="modal-dialog">
         <div className="modal-content">
           <div className="modal-header" style={{ background: "#1a2744", color: "#fff" }}>
             <h5 className="modal-title">
@@ -382,8 +382,8 @@ function ModalHistorial({ item, onClose }) {
   const iconTipo  = { ENTRADA: "bi-arrow-down-circle-fill", SALIDA: "bi-arrow-up-circle-fill", AJUSTE: "bi-sliders" };
 
   return (
-    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }} onClick={onClose}>
-      <div className="modal-dialog modal-lg modal-dialog-scrollable" onClick={e => e.stopPropagation()}>
+    <div className="modal d-block" style={{ background: "rgba(0,0,0,.45)" }}>
+      <div className="modal-dialog modal-lg modal-dialog-scrollable">
         <div className="modal-content">
           <div className="modal-header" style={{ background: "#1a2744", color: "#fff" }}>
             <h5 className="modal-title">
