@@ -667,9 +667,9 @@ export default function Consulta() {
   const TAB_LIST = [
     ...tabsEspecialidad(modulos),   // la especialidad de la clínica va primero y es la que se abre
     { id: "soap",         icon: "bi-clipboard2-pulse", label: "SOAP" },
+    ...(modulos.some(m => m.clave === "hoja_analitica_nefrologia") ? [{ id: "hoja_nefro", icon: "bi-clipboard2-data", label: "Hoja analítica" }] : []),
     { id: "rx",           icon: "bi-capsule",          label: "Prescripción" },
     { id: "estudios",     icon: "bi-eyedropper",       label: "Estudios" },
-    ...(modulos.some(m => m.clave === "hoja_analitica_nefrologia") ? [{ id: "hoja_nefro", icon: "bi-clipboard2-data", label: "Hoja analítica" }] : []),
     { id: "antecedentes", icon: "bi-folder2-open",     label: "Antecedentes" },
     { id: "documentos",   icon: "bi-paperclip",        label: "Documentos" },
     ...(modulos.some(m => m.clave === "inventario") ? [{ id: "insumos", icon: "bi-box-seam", label: "Insumos" }] : []),

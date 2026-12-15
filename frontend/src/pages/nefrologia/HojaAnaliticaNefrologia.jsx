@@ -8,6 +8,13 @@ const COLOR_D = "#0e7490";
 const BG_LIGHT = "#ecfeff";
 const BORDER = "#a5f3fc";
 
+// Superficie corporal (Mosteller) con peso en kg y talla en cm
+const calcSC = (peso, talla) => {
+  const p = Number(String(peso || "").replace(",", "."));
+  const t = Number(String(talla || "").replace(",", "."));
+  return p > 0 && t > 0 ? String(Math.round(Math.sqrt((p * t) / 3600) * 100) / 100) : "";
+};
+
 const CAMPOS_ENCABEZADO = [
   { key: "peso",     label: "Peso" },
   { key: "talla",    label: "Talla" },
@@ -512,13 +519,28 @@ export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebid
               <label className="form-label">Fecha</label>
               <input type="date" className="form-control mb-3" value={modalColumna.fecha}
                 onChange={e => setModalColumna(m => ({ ...m, fecha: e.target.value }))} />
+              {embebido && !modalColumna.id && (
+                <div className="mb-2" style={{ fontSize: 12, color: vitalesConsulta?.peso || vitalesConsulta?.talla ? "#15803d" : "#64748b" }}>
+                  <i className={`bi ${vitalesConsulta?.peso || vitalesConsulta?.talla ? "bi-check-circle" : "bi-info-circle"} me-1`} />
+                  {vitalesConsulta?.peso || vitalesConsulta?.talla
+                    ? "Peso, talla y SC tomados de los signos vitales del SOAP."
+                    : "Si escribe el peso y la talla en los signos vitales del SOAP, aquí se llenan solos."}
+                </div>
+              )}
               <div className="row g-2">
                 {CAMPOS_ENCABEZADO.map(c => (
                   <div className="col-6" key={c.key}>
                     <label className="form-label" style={{ fontSize: 12 }}>{c.label}</label>
                     <input className="form-control form-control-sm"
                       value={modalColumna.encabezado?.[c.key] || ""}
-                      onChange={e => setModalColumna(m => ({ ...m, encabezado: { ...m.encabezado, [c.key]: e.target.value } }))} />
+                      onChange={e => setModalColumna(m => {
+                        const enc = { ...m.encabezado, [c.key]: e.target.value };
+                        // La SC se calcula sola con peso y talla, mientras no la hayan escrito a mano
+                        if ((c.key === "peso" || c.key === "talla") && (!m.encabezado?.sc || m.encabezado.sc === calcSC(m.encabezado.peso, m.encabezado.talla))) {
+                          enc.sc = calcSC(enc.peso, enc.talla);
+                        }
+                        return { ...m, encabezado: enc };
+                      })} />
                   </div>
                 ))}
               </div>
