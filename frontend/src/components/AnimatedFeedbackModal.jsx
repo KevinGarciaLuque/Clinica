@@ -56,7 +56,7 @@ export default function AnimatedFeedbackModal({
     <div style={{
       position: "fixed",
       inset: 0,
-      zIndex: 11000,
+      zIndex: 100001,
       background: "rgba(15,23,42,.58)",
       display: "flex",
       alignItems: "center",
