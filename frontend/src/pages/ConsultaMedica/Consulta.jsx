@@ -38,6 +38,7 @@ import TarjetaDiabetes from "../../components/TarjetaDiabetes";
 // Módulos de diabetes como pestañas de la consulta (se cargan solo si se abren)
 const ConsultaEndocrinologia = lazy(() => import("../endocrinologia/ConsultaEndocrinologia"));
 const ConsultaEducacion = lazy(() => import("../educacion/ConsultaEducacion"));
+const HojaAnaliticaNefrologia = lazy(() => import("../nefrologia/HojaAnaliticaNefrologia"));
 
 // ═══════════════════════════════════════════════════════════════════════════════
 /**
@@ -668,6 +669,7 @@ export default function Consulta() {
     { id: "soap",         icon: "bi-clipboard2-pulse", label: "SOAP" },
     { id: "rx",           icon: "bi-capsule",          label: "Prescripción" },
     { id: "estudios",     icon: "bi-eyedropper",       label: "Estudios" },
+    ...(modulos.some(m => m.clave === "hoja_analitica_nefrologia") ? [{ id: "hoja_nefro", icon: "bi-clipboard2-data", label: "Hoja analítica" }] : []),
     { id: "antecedentes", icon: "bi-folder2-open",     label: "Antecedentes" },
     { id: "documentos",   icon: "bi-paperclip",        label: "Documentos" },
     ...(modulos.some(m => m.clave === "inventario") ? [{ id: "insumos", icon: "bi-box-seam", label: "Insumos" }] : []),
@@ -1024,6 +1026,13 @@ export default function Consulta() {
               firmada={soloLectura}
               onAutoSave={async () => handleSave(false)}
             /></div>
+          )}
+
+          {/* ── Hoja analítica de Nefrología, con el paciente de la consulta ── */}
+          {tab === "hoja_nefro" && (paciente?.id || pacId) && (
+            <Suspense fallback={<div className="text-center text-muted py-4"><span className="spinner-border spinner-border-sm me-2" />Cargando…</div>}>
+              <HojaAnaliticaNefrologia embebido pacienteIdFijo={paciente?.id || pacId} vitalesConsulta={vitals} />
+            </Suspense>
           )}
 
           {/* ── Insumos usados (inventario) ── */}

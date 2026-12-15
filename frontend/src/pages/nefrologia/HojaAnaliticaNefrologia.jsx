@@ -16,10 +16,14 @@ const CAMPOS_ENCABEZADO = [
   { key: "tr",       label: "TR" },
 ];
 
-export default function HojaAnaliticaNefrologia() {
+/**
+ * pacienteIdFijo / embebido: se usa también como pestaña dentro de la Consulta Médica.
+ * vitalesConsulta: peso, talla y SC de la consulta para llenar la nueva fecha.
+ */
+export default function HojaAnaliticaNefrologia({ pacienteIdFijo = null, embebido = false, vitalesConsulta = null } = {}) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const pacienteId = searchParams.get("paciente_id");
+  const pacienteId = pacienteIdFijo || searchParams.get("paciente_id");
 
   const [paciente, setPaciente] = useState(null);
   const [parametros, setParametros] = useState([]);
@@ -101,7 +105,12 @@ export default function HojaAnaliticaNefrologia() {
 
   // ── Columnas (fechas) ───────────────────────────────────────────────────────
   const abrirNuevaColumna = () => {
-    setModalColumna({ fecha: dayjs().format("YYYY-MM-DD"), encabezado: {} });
+    const v = vitalesConsulta || {};
+    const encabezado = {};
+    if (v.peso) encabezado.peso = String(v.peso);
+    if (v.talla) encabezado.talla = String(v.talla);
+    if (v.sc) encabezado.sc = String(v.sc);
+    setModalColumna({ fecha: dayjs().format("YYYY-MM-DD"), encabezado });
   };
   const abrirEditarColumna = (col) => {
     setModalColumna({ id: col.id, fecha: col.fecha?.split("T")[0], encabezado: col.encabezado || {} });
@@ -241,7 +250,7 @@ export default function HojaAnaliticaNefrologia() {
   }
 
   return (
-    <div className="hoja-nefro-page" style={{ padding: "clamp(10px, 2vw, 20px)", maxWidth: 1600, margin: "0 auto" }}>
+    <div className="hoja-nefro-page" style={{ padding: embebido ? 0 : "clamp(10px, 2vw, 20px)", maxWidth: 1600, margin: "0 auto" }}>
       <style>{`
         .hoja-nefro-grid {
           display: grid;
@@ -334,7 +343,7 @@ export default function HojaAnaliticaNefrologia() {
           <button className="btn btn-sm text-white" style={{ background: COLOR }} onClick={abrirNuevaColumna}>
             + Nueva fecha
           </button>
-          <button className="btn btn-sm btn-outline-secondary" onClick={() => navigate(-1)}>← Volver</button>
+          {!embebido && <button className="btn btn-sm btn-outline-secondary" onClick={() => navigate(-1)}>← Volver</button>}
         </div>
       </div>
 
@@ -479,7 +488,6 @@ export default function HojaAnaliticaNefrologia() {
       {/* ── Modal: nueva/editar columna (visita) ── */}
       {modalColumna && (
         <div
-          onClick={(e) => e.target === e.currentTarget && setModalColumna(null)}
           style={{
             position: "fixed", inset: 0, zIndex: 10600,
             background: "rgba(15,23,42,.55)", backdropFilter: "blur(2px)",

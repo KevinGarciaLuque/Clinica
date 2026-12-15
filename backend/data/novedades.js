@@ -508,4 +508,14 @@ module.exports = [
     importante: false,
     modulos: ["inventario"],
   },
+  {
+    clave: "hoja-analitica-en-consulta",
+    version: "1.62",
+    titulo: "Hoja analítica dentro de la consulta",
+    descripcion: "En la consulta de Nefrología hay una pestaña «Hoja analítica» para ver y anotar los laboratorios del paciente sin salir del expediente. Al agregar una fecha nueva, el peso, la talla y la SC de la consulta se llenan solos.",
+    icono: "bi-clipboard2-data",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];
