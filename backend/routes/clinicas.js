@@ -104,6 +104,9 @@ async function ensureModuloPermisosSchema() {
       PRIMARY KEY (usuario_id, modulo_id)
     ) ENGINE=InnoDB
   `);
+  // extra = 1: módulo agregado a una clínica aunque su tipo de clínica no lo traiga
+  const [colExtra] = await pool.query("SHOW COLUMNS FROM clinica_modulos LIKE 'extra'");
+  if (!colExtra.length) await pool.query("ALTER TABLE clinica_modulos ADD COLUMN extra TINYINT(1) NULL");
   moduloPermisosSchemaReady = true;
 }
 
@@ -117,6 +120,7 @@ async function aplicarPresetModulosClinica(clinicaId, tipoId, esPediatrica) {
   const esEndo   = tipoClave.includes("endocrino");
   const esNutri  = tipoClave.includes("nutri");
   const esPaliativos = tipoClave.includes("paliativ");
+  const esNefro  = tipoClave.includes("nefro");
 
   const [mods] = await pool.query("SELECT id, clave FROM modulos_sistema WHERE disponible=1");
   const base  = ["dashboard", "pacientes", "citas", "plantillas"];
@@ -128,6 +132,7 @@ async function aplicarPresetModulosClinica(clinicaId, tipoId, esPediatrica) {
   const generalExtras = ["consulta", "historia_clinica", "estudios", "inventario"];
   const nutri = ["consulta", "historia_clinica", "estudios", "nutricion_consulta", "curva_crecimiento", "recordatorios"];
   const paliativos = ["consulta", "historia_clinica", "estudios", "escalas_paliativos", "recordatorios"];
+  const nefro = ["consulta", "historia_clinica", "estudios", "hoja_analitica_nefrologia"];
 
   // Ítems de administración: SIEMPRE habilitados por defecto en el preset.
   // El SUPER_ADMIN puede desactivarlos luego desde el modal de permisos.
@@ -143,6 +148,8 @@ async function aplicarPresetModulosClinica(clinicaId, tipoId, esPediatrica) {
   else               generalExtras.forEach((k) => enabled.add(k));
   // Paliativos va aparte de la cadena: una clínica de paliativos pediátrica también necesita sus escalas
   if (esPaliativos) paliativos.forEach((k) => enabled.add(k));
+  // Igual Nefrología: una clínica de nefrología pediátrica también necesita su hoja analítica
+  if (esNefro) nefro.forEach((k) => enabled.add(k));
 
   for (const m of mods) {
     await pool.query(
@@ -259,6 +266,19 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
       merged.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
       return merged;
     };
+
+    // Módulos agregados a esta clínica aunque su tipo no los traiga (clinica_modulos.extra = 1)
+    const [extras] = await pool.query(
+      `SELECT ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden
+       FROM clinica_modulos cm INNER JOIN modulos_sistema ms ON ms.id = cm.modulo_id
+       WHERE cm.clinica_id = ? AND cm.extra = 1 AND cm.habilitado = 1 AND ms.disponible = 1`,
+      [req.user.clinica_id]
+    );
+    if (extras.length) {
+      const ya = new Set(rows.map((r) => r.clave));
+      for (const x of extras) if (!ya.has(x.clave)) rows.push(x);
+      rows.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
+    }
 
     // Si la clínica no tiene tipo asignado, devolver módulos base filtrados
     if (!rows.length) {
@@ -406,6 +426,16 @@ router.get("/:id/modulos-permisos", auth("SUPER_ADMIN"), async (req, res) => {
         modulos.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
       }
     }
+
+    // Módulos agregados a la clínica aunque su tipo no los traiga
+    const [extrasCli] = await pool.query(
+      `SELECT ms.id, ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden, cm.habilitado AS habilitado_clinica
+       FROM clinica_modulos cm INNER JOIN modulos_sistema ms ON ms.id = cm.modulo_id
+       WHERE cm.clinica_id = ? AND cm.extra = 1 AND ms.disponible = 1`,
+      [clinicaId]
+    );
+    for (const x of extrasCli) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
+    modulos.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
 
     const [usuarios] = await pool.query(
       `

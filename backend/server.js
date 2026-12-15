@@ -1081,6 +1081,36 @@ const pool = require("./db");
       console.warn("⚠️  [auto-migrate] sucursales:", e.message);
     }
 
+    // Una sola vez: la Hoja Analítica de Nefrología quedó apagada en las clínicas de nefrología
+    // creadas como «pediátricas» (el preset pediátrico la apagaba). Se enciende en las de tipo
+    // nefrología y en las que se llaman «nefrología» aunque su tipo no la traiga.
+    try {
+      const [colExtra] = await pool.query("SHOW COLUMNS FROM clinica_modulos LIKE 'extra'");
+      if (!colExtra.length) await pool.query("ALTER TABLE clinica_modulos ADD COLUMN extra TINYINT(1) NULL");
+      const [[hecho]] = await pool.query("SELECT clave FROM migraciones_unicas WHERE clave = 'nefrologia_hoja_analitica_clinicas'");
+      if (!hecho) {
+        const [a] = await pool.query(
+          `INSERT INTO clinica_modulos (clinica_id, modulo_id, habilitado)
+           SELECT c.id, ms.id, 1 FROM clinicas c
+           INNER JOIN tipos_clinica tc ON tc.id = c.tipo_id AND tc.clave LIKE '%nefro%'
+           INNER JOIN modulos_sistema ms ON ms.clave = 'hoja_analitica_nefrologia'
+           ON DUPLICATE KEY UPDATE habilitado = 1`
+        );
+        const [b] = await pool.query(
+          `INSERT INTO clinica_modulos (clinica_id, modulo_id, habilitado, extra)
+           SELECT c.id, ms.id, 1, 1 FROM clinicas c
+           INNER JOIN modulos_sistema ms ON ms.clave = 'hoja_analitica_nefrologia'
+           WHERE (c.nombre LIKE '%nefrolog%' OR c.slug LIKE '%nefro%')
+             AND NOT EXISTS (SELECT 1 FROM tipo_clinica_modulos tcm WHERE tcm.tipo_id = c.tipo_id AND tcm.modulo_id = ms.id)
+           ON DUPLICATE KEY UPDATE habilitado = 1, extra = 1`
+        );
+        await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES ('nefrologia_hoja_analitica_clinicas')");
+        console.log(`✅ [auto-migrate] hoja analítica de nefrología encendida (${a.affectedRows + b.affectedRows} fila(s), una sola vez)`);
+      }
+    } catch (e) {
+      console.warn("⚠️  [auto-migrate] hoja analítica nefrología:", e.message);
+    }
+
     // Módulo Finanzas (gastos y ganancias): visible en el menú de todas las clínicas.
     // Quién lo ve dentro de cada clínica lo decide utils/permisoFinanzas.js.
     try {
