@@ -15,6 +15,7 @@ const { zonaClinica, ahoraLocalSql } = require("../utils/zonaHoraria");
 const hoySql = async (clinicaId) => `DATE(${ahoraLocalSql(await zonaClinica(clinicaId))})`;
 const { requireModulo } = require("../middlewares/moduloPermiso");
 const { titleCaseNombre, buscarDuplicados } = require("../utils/pacientesDuplicados");
+const { asegurarEsquema: asegurarAcceso, modoPrivado, filtroPacientes, negarSiNoPuede, ROLES_PRIVADOS } = require("../utils/accesoPacientes");
 
 const PACIENTE_EXPORT_COLUMNS = [
   { header: "ID",                     key: "id",                            width: 8  },
@@ -296,6 +297,9 @@ router.get("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","S
       whereSql += "AND (nombres LIKE ? OR apellidos LIKE ? OR dni LIKE ? OR telefono LIKE ?) ";
       whereParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
+    // Modo «Cada médico sus pacientes»: el médico solo ve los suyos (sin efecto si está apagado)
+    const fp = await filtroPacientes(req, "pacientes");
+    if (fp.sql) { whereSql += fp.sql + " "; whereParams.push(...fp.params); }
     // Búsquedas con números (DNI, teléfono) casi siempre dan pocos resultados: conviene recorrer el
     // índice "delgado" (nombre, DNI, teléfono). Con nombres comunes es mejor dejar que la base elija.
     // El resultado es el mismo en ambos casos; solo cambia la velocidad.
@@ -584,6 +588,7 @@ router.get("/:id", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA"
     if (!p) {
       return res.status(404).json({ ok: false, msg: "Paciente no encontrado" });
     }
+    if (await negarSiNoPuede(req, res, p.id)) return;
     res.json({ ok: true, data: p });
   } catch (e) {
     console.error(`[GET /pacientes/${req.params.id}] ERROR:`, e.message, e.stack);
@@ -674,10 +679,136 @@ router.post("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","
       ]
     );
 
+    // Médico responsable: quien lo registra (si es médico) o el que elija recepción.
+    // Solo tiene efecto en clínicas con «Cada médico sus pacientes».
+    try {
+      await asegurarAcceso();
+      let resp = ROLES_PRIVADOS.has(req.user?.tipo) ? req.user.id : Number(req.body.medico_id) || null;
+      if (resp && !ROLES_PRIVADOS.has(req.user?.tipo)) {
+        const [[okMed]] = await pool.query(
+          "SELECT id FROM usuarios WHERE id=? AND clinica_id=? AND tipo IN ('MEDICO','PSICOLOGO')", [resp, clinicaId]);
+        if (!okMed) resp = null;
+      }
+      if (resp) await pool.query("UPDATE pacientes SET medico_id=? WHERE id=?", [resp, r.insertId]);
+    } catch (e) { console.warn("[pacientes] médico responsable:", e.message); }
+
     res.json({ ok: true, id: r.insertId });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }
+});
+
+// ── Acceso de médicos al paciente («Cada médico sus pacientes») ───────────
+const nombreMed = (u) => (u.nombre_display || `${u.nombres || ""} ${u.apellidos || ""}`).trim();
+
+async function avisarCompartido(clinicaId, medicoId, paciente, deQuien, pasado) {
+  const mensaje = `${deQuien} te ${pasado ? "pasó" : "compartió"} al paciente ${paciente.nombres} ${paciente.apellidos}`.slice(0, 300);
+  const enlace = `/pacientes/${paciente.id}/perfil`;
+  try {
+    await pool.query(
+      "INSERT INTO notificaciones_usuario (usuario_id, clinica_id, tipo, mensaje, paciente_id, enlace) VALUES (?,?,?,?,?,?)",
+      [medicoId, clinicaId, "PACIENTE_COMPARTIDO", mensaje, paciente.id, enlace]);
+    require("../utils/sseManager").notifyUser(medicoId, "notificacion_portal", {
+      tipo: "PACIENTE_COMPARTIDO", mensaje, paciente_id: paciente.id, enlace });
+    await require("../utils/webPush").sendToUsers(pool, [medicoId], {
+      title: pasado ? "Paciente asignado" : "Paciente compartido", body: mensaje,
+      tag: `paciente-${paciente.id}`, data: { tipo: "PACIENTE_COMPARTIDO", url: enlace },
+    }).catch(() => {});
+  } catch (e) { console.warn("[pacientes] aviso compartido:", e.message); }
+}
+
+async function datosAcceso(clinicaId, pacienteId) {
+  const [[p]] = await pool.query(
+    `SELECT p.id, p.nombres, p.apellidos, p.medico_id, u.nombres AS med_nombres, u.apellidos AS med_apellidos,
+            u.nombre_display AS med_nombre_display, u.sexo AS med_sexo
+     FROM pacientes p LEFT JOIN usuarios u ON u.id = p.medico_id
+     WHERE p.id=? AND p.clinica_id=?`, [pacienteId, clinicaId]);
+  if (!p) return null;
+  const [compartidos] = await pool.query(
+    `SELECT u.id, u.nombres, u.apellidos, u.nombre_display, u.sexo, pm.creado_en
+     FROM paciente_medicos_compartidos pm JOIN usuarios u ON u.id = pm.medico_id
+     WHERE pm.paciente_id=? AND pm.clinica_id=? ORDER BY pm.creado_en`, [pacienteId, clinicaId]);
+  const [atendido] = await pool.query(
+    `SELECT DISTINCT u.id, u.nombres, u.apellidos, u.nombre_display, u.sexo FROM usuarios u
+     WHERE u.id IN (SELECT medico_id FROM citas WHERE paciente_id=? UNION SELECT medico_id FROM historias_clinicas WHERE paciente_id=?)`,
+    [pacienteId, pacienteId]);
+  return {
+    paciente: p,
+    responsable: p.medico_id ? { id: p.medico_id, nombres: p.med_nombres, apellidos: p.med_apellidos, nombre_display: p.med_nombre_display, sexo: p.med_sexo } : null,
+    compartidos, atendido_por: atendido,
+  };
+}
+
+// GET /api/pacientes/:id/acceso → médico responsable, con quién está compartido y médicos de la clínica
+router.get("/:id/acceso", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
+  try {
+    const clinicaId = req.tenant?.clinica_id;
+    await asegurarAcceso();
+    if (await negarSiNoPuede(req, res, req.params.id)) return;
+    const d = await datosAcceso(clinicaId, req.params.id);
+    if (!d) return res.status(404).json({ ok: false, msg: "Paciente no encontrado" });
+    const [medicos] = await pool.query(
+      `SELECT id, nombres, apellidos, nombre_display, sexo, tipo FROM usuarios
+       WHERE clinica_id=? AND activo=1 AND tipo IN ('MEDICO','PSICOLOGO') ORDER BY nombres`, [clinicaId]);
+    res.json({ ok: true, data: { ...d, modo_privado: await modoPrivado(clinicaId), medicos } });
+  } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
+});
+
+async function validarMedicoDestino(clinicaId, medicoId) {
+  const [[u]] = await pool.query(
+    "SELECT id, nombres, apellidos, nombre_display FROM usuarios WHERE id=? AND clinica_id=? AND activo=1 AND tipo IN ('MEDICO','PSICOLOGO')",
+    [medicoId, clinicaId]);
+  return u || null;
+}
+async function quienSoy(req) {
+  const [[u]] = await pool.query("SELECT nombres, apellidos, nombre_display FROM usuarios WHERE id=?", [req.user.id]);
+  return u ? nombreMed(u) : "La clínica";
+}
+
+// POST /api/pacientes/:id/compartir { medico_id } → otro médico también puede verlo
+router.post("/:id/compartir", auth("ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
+  try {
+    const clinicaId = req.tenant?.clinica_id;
+    await asegurarAcceso();
+    if (await negarSiNoPuede(req, res, req.params.id)) return;
+    const d = await datosAcceso(clinicaId, req.params.id);
+    if (!d) return res.status(404).json({ ok: false, msg: "Paciente no encontrado" });
+    const destino = await validarMedicoDestino(clinicaId, Number(req.body.medico_id));
+    if (!destino) return res.status(400).json({ ok: false, msg: "Elige un médico de la clínica" });
+    await pool.query(
+      "INSERT IGNORE INTO paciente_medicos_compartidos (clinica_id, paciente_id, medico_id, compartido_por) VALUES (?,?,?,?)",
+      [clinicaId, d.paciente.id, destino.id, req.user.id]);
+    if (destino.id !== req.user.id) avisarCompartido(clinicaId, destino.id, d.paciente, await quienSoy(req), false);
+    res.json({ ok: true, data: await datosAcceso(clinicaId, req.params.id) });
+  } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
+});
+
+// DELETE /api/pacientes/:id/compartir/:medicoId → deja de compartirlo con ese médico
+router.delete("/:id/compartir/:medicoId", auth("ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
+  try {
+    const clinicaId = req.tenant?.clinica_id;
+    await asegurarAcceso();
+    if (await negarSiNoPuede(req, res, req.params.id)) return;
+    await pool.query("DELETE FROM paciente_medicos_compartidos WHERE paciente_id=? AND medico_id=? AND clinica_id=?",
+      [req.params.id, req.params.medicoId, clinicaId]);
+    res.json({ ok: true, data: await datosAcceso(clinicaId, req.params.id) });
+  } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
+});
+
+// PUT /api/pacientes/:id/responsable { medico_id } → pasar el paciente a otro médico
+router.put("/:id/responsable", auth("ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
+  try {
+    const clinicaId = req.tenant?.clinica_id;
+    await asegurarAcceso();
+    if (await negarSiNoPuede(req, res, req.params.id)) return;
+    const d = await datosAcceso(clinicaId, req.params.id);
+    if (!d) return res.status(404).json({ ok: false, msg: "Paciente no encontrado" });
+    const destino = await validarMedicoDestino(clinicaId, Number(req.body.medico_id));
+    if (!destino) return res.status(400).json({ ok: false, msg: "Elige un médico de la clínica" });
+    await pool.query("UPDATE pacientes SET medico_id=? WHERE id=? AND clinica_id=?", [destino.id, d.paciente.id, clinicaId]);
+    if (destino.id !== req.user.id) avisarCompartido(clinicaId, destino.id, d.paciente, await quienSoy(req), true);
+    res.json({ ok: true, data: await datosAcceso(clinicaId, req.params.id) });
+  } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
 });
 
 // ── PUT /api/pacientes/:id ────────────────────────────────
@@ -686,6 +817,7 @@ router.put("/:id", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA"
     const clinicaId = req.tenant?.clinica_id;
     const { id }    = req.params;
     const isSuperAdmin = req.user?.tipo === "SUPER_ADMIN";
+    if (await negarSiNoPuede(req, res, id)) return;
 
     const {
       nombres, apellidos, dni, telefono, email,

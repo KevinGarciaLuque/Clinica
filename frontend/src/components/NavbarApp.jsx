@@ -920,7 +920,7 @@ export default function NavbarApp({ onMenuClick }) {
                               display: "flex", alignItems: "center", justifyContent: "center",
                             }}>
                               <i
-                                className={`bi ${esSolicitud ? "bi-calendar2-plus-fill" : esRecepcion ? "bi-send-check-fill" : esEspacio ? "bi-hdd-fill" : esInventario ? "bi-box-seam-fill" : n.tipo === "CITA_AGENDADA_PORTAL" ? "bi-calendar-check-fill" : "bi-person-plus-fill"}`}
+                                className={`bi ${esSolicitud ? "bi-calendar2-plus-fill" : esRecepcion ? "bi-send-check-fill" : esEspacio ? "bi-hdd-fill" : esInventario ? "bi-box-seam-fill" : n.tipo === "CITA_AGENDADA_PORTAL" ? "bi-calendar-check-fill" : n.tipo === "PACIENTE_COMPARTIDO" ? "bi-people-fill" : "bi-person-plus-fill"}`}
                                 style={{ color: esSolicitud ? "#fbbf24" : "#7dd3fc", fontSize: 14 }}
                               />
                             </div>
@@ -997,6 +997,18 @@ export default function NavbarApp({ onMenuClick }) {
                                   }}
                                 >
                                   <i className="bi bi-box-arrow-up-right" />Ir a recepción
+                                </button>
+                              ) : n.tipo === "PACIENTE_COMPARTIDO" && n.enlace ? (
+                                <button
+                                  onClick={() => { marcarNotifPortalLeida(n.id); setShowRespuestasDD(false); navigate(n.enlace); }}
+                                  style={{
+                                    background: "rgba(125,211,252,.15)", border: "1px solid rgba(125,211,252,.3)",
+                                    borderRadius: 6, padding: "4px 10px", color: "#7dd3fc",
+                                    fontSize: 10, fontWeight: 700, cursor: "pointer",
+                                    display: "flex", alignItems: "center", gap: 4,
+                                  }}
+                                >
+                                  <i className="bi bi-person-vcard" />Ver paciente
                                 </button>
                               ) : (
                                 <button

@@ -881,6 +881,14 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] clinicas.timezone OK");
     }
 
+    // «Cada médico sus pacientes» (opcional por clínica; apagado = como siempre)
+    try {
+      await require("./utils/accesoPacientes").asegurarEsquema();
+      console.log("✅ [auto-migrate] pacientes por médico OK");
+      await require("./utils/areasClinica").asegurarEsquemaAreas();
+      console.log("✅ [auto-migrate] áreas de centros multiespecialidad OK");
+    } catch (e) { console.error("❌ [auto-migrate] pacientes por médico:", e.message); }
+
     // Calendario de eventos/banners festivos del dashboard (global, todas las clínicas)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS eventos_festivos (

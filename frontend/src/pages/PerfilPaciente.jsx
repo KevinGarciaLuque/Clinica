@@ -35,6 +35,7 @@ import HistorialConsultas from "../components/HistorialConsultas";
 import { listarEstetica } from "../utils/esteticaDatos";
 import TarjetaDiabetes from "../components/TarjetaDiabetes";
 import EsteticaPaciente from "../components/EsteticaPaciente";
+import MedicosPaciente from "../components/MedicosPaciente";
 import { htmlEstetica, htmlDerma } from "../utils/impresionConsulta";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000");
@@ -903,7 +904,7 @@ export default function PerfilPaciente() {
   if (!paciente) {
     return (
       <div className="alert alert-danger m-4">
-        Paciente no encontrado. <Link to="/pacientes" className="alert-link">← Volver</Link>
+        {msg.texto && msg.texto.includes("otro médico") ? msg.texto : "Paciente no encontrado."} <Link to="/pacientes" className="alert-link">← Volver</Link>
       </div>
     );
   }
@@ -1160,6 +1161,9 @@ export default function PerfilPaciente() {
       {/* ══════════════════════════════════════════════════════ */}
       {/* CONTENIDO DE LAS PESTAÑAS */}
       {/* ══════════════════════════════════════════════════════ */}
+
+      {/* «Cada médico sus pacientes»: responsable y compartir (solo si la clínica lo usa) */}
+      <MedicosPaciente pacienteId={id} />
 
       {/* ─────────────────────────────────────────────────────── */}
       {/* TAB 1: DATOS GENERALES */}

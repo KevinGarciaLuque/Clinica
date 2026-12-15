@@ -2,6 +2,7 @@ const router = require("express").Router();
 const pool = require("../db");
 const { DIA_SQL, RANGO_SQL } = require("../utils/rangoDias");
 const auth = require("../middlewares/auth");
+const { restringido, negarSiNoPuede } = require("../utils/accesoPacientes");
 const { marcarVideo, citasConVideo } = require("./videoconsultas");
 const gcal = require("../utils/googleCalendar");
 const { ausenciasEnFecha, ausenteTodoElDia, turnoBloqueado } = require("../utils/ausencias");
@@ -222,6 +223,12 @@ router.get("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","S
     if (hasta)      { sql += " AND c.inicio <= ?";      params.push(hasta + " 23:59:59"); }
     if (medico_id)  { sql += " AND c.medico_id = ?";   params.push(medico_id); }
     if (paciente_id){ sql += " AND c.paciente_id = ?"; params.push(paciente_id); }
+    // Modo «Cada médico sus pacientes»: el médico ve su propia agenda; el historial
+    // de citas de un paciente suyo se ve completo.
+    if (await restringido(req)) {
+      if (paciente_id) { if (await negarSiNoPuede(req, res, paciente_id)) return; }
+      else { sql += " AND c.medico_id = ?"; params.push(req.user.id); }
+    }
     if (estado)     { sql += " AND c.estado = ?";      params.push(estado); }
 
     // El calendario siempre pide un rango de fechas acotado (día/mes) — ahí el

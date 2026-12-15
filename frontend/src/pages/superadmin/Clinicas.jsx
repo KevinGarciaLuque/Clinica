@@ -22,7 +22,7 @@ const C = {
 };
 
 const EMPTY_C = {
-  nombre: "", slug: "", tipo_id: "", es_pediatrica: false, titulo_medico: true, email: "", telefono: "", direccion: "", ciudad: "", pais: "HN", ruc: "",
+  nombre: "", slug: "", tipo_id: "", es_pediatrica: false, titulo_medico: true, pacientes_por_medico: false, areas: [], areasTocadas: false, email: "", telefono: "", direccion: "", ciudad: "", pais: "HN", ruc: "",
 };
 const EMPTY_A = { admin_nombres: "", admin_apellidos: "", admin_email: "", admin_password: "" };
 
@@ -163,6 +163,7 @@ export default function Clinicas() {
               tipo_id: c.tipo_id != null ? String(c.tipo_id) : "",
               es_pediatrica: !!c.es_pediatrica,
               titulo_medico: c.titulo_medico == null ? true : !!c.titulo_medico,
+              pacientes_por_medico: !!Number(c.pacientes_por_medico),
               email: c.email||"", telefono: c.telefono||"",
               direccion: c.direccion||"", ciudad: c.ciudad||"",
               pais: c.pais||"HN", ruc: c.ruc||"",
@@ -175,20 +176,31 @@ export default function Clinicas() {
       const configArr = r.data?.data?.config || [];
       const min = configArr.find(x => x.clave === "inactividad_minutos")?.valor || "20";
       const tm = r.data?.data?.titulo_medico;
-      setForm(f => ({ ...f, inactividad_minutos: min, titulo_medico: tm == null ? true : !!tm }));
+      setForm(f => ({ ...f, inactividad_minutos: min, titulo_medico: tm == null ? true : !!tm,
+        pacientes_por_medico: !!Number(r.data?.data?.pacientes_por_medico) }));
     } catch (_) {}
+    try {
+      const ra = await api.get("/clinicas/areas", { params: { clinica_id: c.id } });
+      setForm(f => ({ ...f, areas: (ra.data?.data || []).map(a => String(a.id)), areasTocadas: false }));
+    } catch { /* clínica sin áreas */ }
   };
 
   const guardar = async (e) => {
     e.preventDefault(); setError("");
     try {
+      let idGuardado = editId;
       if (editId) {
         await api.put(`/clinicas/${editId}`, form);
         // Guardar config de inactividad por separado en clinica_config
         const min = Math.min(120, Math.max(5, parseInt(form.inactividad_minutos) || 20));
         await api.put(`/clinicas/${editId}/config`, { config: { inactividad_minutos: String(min) } });
       } else {
-        await api.post("/clinicas", form);
+        const rNew = await api.post("/clinicas", form);
+        idGuardado = rNew.data?.id;
+      }
+      // Especialidades del centro (multiespecialidad): solo si se tocaron
+      if (idGuardado && form.areasTocadas) {
+        await api.put(`/clinicas/${idGuardado}/areas`, { tipo_ids: (form.areas || []).map(Number) });
       }
       setShowModal(false); cargar();
     } catch (e) {
@@ -1277,6 +1289,44 @@ export default function Clinicas() {
                       </Field>
                     </div>
 
+                    {/* ── Centro multiespecialidad: especialidades que atiende ── */}
+                    <div style={{ gridColumn: "1/-1" }}>
+                      <div style={{
+                        background: (form.areas || []).length ? "rgba(13,148,136,.07)" : "rgba(148,163,184,.06)",
+                        border: `1px solid ${(form.areas || []).length ? "rgba(13,148,136,.4)" : C.border}`,
+                        borderRadius: 12, padding: "14px 16px",
+                      }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
+                          <i className="bi bi-hospital" style={{ fontSize: 18, color: "#0d9488" }} />
+                          <div style={{ flex: 1, minWidth: 180 }}>
+                            <div style={{ fontWeight: 700, fontSize: 14, color: C.text }}>Centro médico multiespecialidad <span style={{ fontWeight: 500, color: C.muted, fontSize: 12 }}>(opcional)</span></div>
+                            <div style={{ fontSize: 12, color: C.muted }}>
+                              Marque las especialidades que atiende el centro. Cada médico verá los módulos de su especialidad (se elige en Usuarios → «Área en el centro»). Los pacientes se comparten.
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {tipos.filter((t) => String(t.id) !== String(form.tipo_id)).map((t) => {
+                            const sel = (form.areas || []).includes(String(t.id));
+                            return (
+                              <button key={t.id} type="button" aria-pressed={sel}
+                                onClick={() => setForm({
+                                  ...form, areasTocadas: true,
+                                  areas: sel ? form.areas.filter((x) => x !== String(t.id)) : [...(form.areas || []), String(t.id)],
+                                })}
+                                style={{
+                                  padding: "5px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 600,
+                                  background: sel ? "#0d9488" : "transparent", color: sel ? "#fff" : C.text,
+                                  border: `1.5px solid ${sel ? "#0d9488" : C.border}`,
+                                }}>
+                                {sel && <i className="bi bi-check-lg me-1" />}{t.nombre}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
                     {/* ── Switch Normal / Pediátrica ── */}
                     <div style={{ gridColumn: "1/-1" }}>
                       <div style={{
@@ -1374,6 +1424,49 @@ export default function Clinicas() {
                             top: 3,
                             left: form.titulo_medico ? 27 : 3,
                             transition: "left .25s",
+                            boxShadow: "0 2px 6px rgba(0,0,0,.25)",
+                          }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* ── Switch «Cada médico sus pacientes» ── */}
+                    <div style={{ gridColumn: "1/-1" }}>
+                      <div style={{
+                        display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap",
+                        background: form.pacientes_por_medico ? "rgba(16,185,129,.07)" : "rgba(148,163,184,.08)",
+                        border: `1px solid ${form.pacientes_por_medico ? "rgba(16,185,129,.4)" : "rgba(148,163,184,.3)"}`,
+                        borderRadius: 12, padding: "14px 20px", transition: "all .25s",
+                      }}>
+                        <div style={{
+                          width: 40, height: 40, borderRadius: 10, flexShrink: 0,
+                          background: "linear-gradient(135deg, #10b981, #047857)",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>
+                          <i className="bi bi-person-lock" style={{ fontSize: 18, color: "#fff" }} />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 180 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14, color: C.text }}>
+                            {form.pacientes_por_medico ? "Cada médico ve solo sus pacientes" : "Todos los médicos ven todos los pacientes"}
+                          </div>
+                          <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
+                            {form.pacientes_por_medico
+                              ? "Para centros con varios médicos: cada uno ve sus pacientes, citas y consultas. Administración y recepción ven todo. Se puede compartir o pasar un paciente."
+                              : "Como siempre: el expediente es compartido entre los médicos de la clínica."}
+                          </div>
+                        </div>
+                        <div
+                          role="switch" aria-checked={!!form.pacientes_por_medico} aria-label="Cada médico sus pacientes"
+                          onClick={() => setForm({ ...form, pacientes_por_medico: !form.pacientes_por_medico })}
+                          style={{
+                            width: 52, height: 28, borderRadius: 14, cursor: "pointer",
+                            background: form.pacientes_por_medico ? "linear-gradient(135deg, #10b981, #047857)" : "rgba(148,163,184,.3)",
+                            position: "relative", transition: "background .25s", flexShrink: 0,
+                          }}
+                        >
+                          <div style={{
+                            width: 22, height: 22, borderRadius: "50%", background: "#fff", position: "absolute",
+                            top: 3, left: form.pacientes_por_medico ? 27 : 3, transition: "left .25s",
                             boxShadow: "0 2px 6px rgba(0,0,0,.25)",
                           }} />
                         </div>

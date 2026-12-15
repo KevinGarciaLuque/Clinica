@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const pool   = require("../db");
 const auth   = require("../middlewares/auth");
+const { areasDeClinica, guardarAreas, ocultosParaUsuario } = require("../utils/areasClinica");
 const argon2 = require("argon2");
 const crypto = require("crypto");
 const { seedPacienteDemo } = require("../utils/seedPacienteDemo");
@@ -204,6 +205,32 @@ router.get("/tipos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIONI
 });
 
 // ──────────────────────────────────────────────
+//  Centros multiespecialidad: especialidades (áreas) del centro
+//  GET /api/clinicas/areas            → áreas de la clínica del usuario (?clinica_id para Super Admin)
+//  PUT /api/clinicas/:id/areas        → { tipo_ids: [...] } (Super Admin)
+// ──────────────────────────────────────────────
+router.get("/areas", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","ENFERMERA"), async (req, res) => {
+  try {
+    const cid = req.user.super ? Number(req.query.clinica_id || req.tenant?.clinica_id) : req.user.clinica_id;
+    if (!cid) return res.json({ ok: true, data: [] });
+    // ?con_base=1 → incluye la especialidad principal (para elegir el área de cada médico)
+    res.json({ ok: true, data: await areasDeClinica(cid, { conBase: req.query.con_base === "1" }) });
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: e.message });
+  }
+});
+
+router.put("/:id/areas", auth("SUPER_ADMIN"), async (req, res) => {
+  try {
+    await ensureModuloPermisosSchema();
+    const tipoIds = Array.isArray(req.body.tipo_ids) ? req.body.tipo_ids : [];
+    res.json({ ok: true, data: await guardarAreas(Number(req.params.id), tipoIds) });
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: e.message });
+  }
+});
+
+// ──────────────────────────────────────────────
 //  GET /api/clinicas/modulos  → módulos activos de la clínica del usuario
 // ──────────────────────────────────────────────
 router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","ENFERMERA"), async (req, res) => {
@@ -271,7 +298,7 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
     const [extras] = await pool.query(
       `SELECT ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden
        FROM clinica_modulos cm INNER JOIN modulos_sistema ms ON ms.id = cm.modulo_id
-       WHERE cm.clinica_id = ? AND cm.extra = 1 AND cm.habilitado = 1 AND ms.disponible = 1`,
+       WHERE cm.clinica_id = ? AND cm.extra >= 1 AND cm.habilitado = 1 AND ms.disponible = 1`,
       [req.user.clinica_id]
     );
     if (extras.length) {
@@ -321,6 +348,18 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
       }
       return true;
     });
+
+    // Centro multiespecialidad: el médico no ve los módulos de las otras especialidades
+    // (sin efecto en clínicas sin áreas; un permiso puesto a mano al usuario sigue mandando)
+    try {
+      const ocultos = await ocultosParaUsuario(req.user.clinica_id, req.user.id, req.user.tipo);
+      if (ocultos.size) {
+        for (let i = efectivos.length - 1; i >= 0; i--) {
+          const k = efectivos[i].clave;
+          if (ocultos.has(k) && Number(mapOverride.get(k)?.habilitado_usuario) !== 1) efectivos.splice(i, 1);
+        }
+      }
+    } catch (e) { console.warn("[modulos] áreas:", e.message); }
 
     // Finanzas: solo para quien puede ver el dinero de la clínica (ver utils/permisoFinanzas.js)
     const conFinanzas = efectivos.some((m) => m.clave === "finanzas") && !(await puedeVerFinanzas(req.user))
@@ -431,7 +470,7 @@ router.get("/:id/modulos-permisos", auth("SUPER_ADMIN"), async (req, res) => {
     const [extrasCli] = await pool.query(
       `SELECT ms.id, ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden, cm.habilitado AS habilitado_clinica
        FROM clinica_modulos cm INNER JOIN modulos_sistema ms ON ms.id = cm.modulo_id
-       WHERE cm.clinica_id = ? AND cm.extra = 1 AND ms.disponible = 1`,
+       WHERE cm.clinica_id = ? AND cm.extra >= 1 AND ms.disponible = 1`,
       [clinicaId]
     );
     for (const x of extrasCli) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
@@ -629,10 +668,11 @@ router.put("/modulos/:id/configuracion", auth("SUPER_ADMIN"), async (req, res) =
 router.get("/", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA","ENFERMERA"), async (req, res) => {
   try {
     await ensureBloqueadaColumn();
+    await require("../utils/accesoPacientes").asegurarEsquema();
     if (req.user.super) {
       const [rows] = await pool.query(`
         SELECT c.id, c.nombre, c.slug, c.tipo_id, c.es_pediatrica, c.logo_url, c.email, c.telefono,
-               c.direccion, c.ciudad, c.pais, c.ruc, c.activo, c.bloqueada, c.creado_en,
+               c.direccion, c.ciudad, c.pais, c.ruc, c.activo, c.bloqueada, c.creado_en, c.pacientes_por_medico,
                c.plan_tipo, c.licencia_inicio, c.licencia_fin,
                t.clave AS tipo_clave, t.nombre AS tipo_nombre, t.icono AS tipo_icono, t.color AS tipo_color
         FROM clinicas c
@@ -644,7 +684,7 @@ router.get("/", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIONISTA",
     // No-super: solo puede ver la suya
     const [rows] = await pool.query(`
       SELECT c.id, c.nombre, c.slug, c.tipo_id, c.es_pediatrica, c.logo_url, c.email, c.telefono,
-             c.direccion, c.ciudad, c.pais, c.ruc, c.activo, c.bloqueada, c.creado_en,
+             c.direccion, c.ciudad, c.pais, c.ruc, c.activo, c.bloqueada, c.creado_en, c.pacientes_por_medico,
              c.plan_tipo, c.licencia_inicio, c.licencia_fin,
              t.clave AS tipo_clave, t.nombre AS tipo_nombre, t.icono AS tipo_icono, t.color AS tipo_color
       FROM clinicas c
@@ -979,9 +1019,10 @@ router.put("/:id/storage-quota", auth("SUPER_ADMIN"), async (req, res) => {
 router.get("/:id", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO"), async (req, res) => {
   try {
     await ensureTituloMedicoColumn();
+    await require("../utils/accesoPacientes").asegurarEsquema();
     const id = req.user.super ? req.params.id : req.user.clinica_id;
     const [rows] = await pool.query(
-      "SELECT id, nombre, slug, tipo_id, logo_url, email, telefono, direccion, ciudad, pais, ruc, datos_fiscales, activo, timezone, titulo_medico FROM clinicas WHERE id=?",
+      "SELECT id, nombre, slug, tipo_id, logo_url, email, telefono, direccion, ciudad, pais, ruc, datos_fiscales, activo, timezone, titulo_medico, pacientes_por_medico FROM clinicas WHERE id=?",
       [id]
     );
     if (!rows.length) return res.status(404).json({ ok: false, msg: "Clínica no encontrada" });
@@ -1069,6 +1110,13 @@ router.post("/", auth("SUPER_ADMIN"), async (req, res) => {
 
     await aplicarPresetModulosClinica(clinicaId, tipoIdFinal, es_pediatrica ? 1 : 0);
 
+    if (req.body.pacientes_por_medico) {
+      try {
+        await require("../utils/accesoPacientes").asegurarEsquema();
+        await pool.query("UPDATE clinicas SET pacientes_por_medico=1 WHERE id=?", [clinicaId]);
+      } catch (e) { console.warn("[clinicas] pacientes_por_medico:", e.message); }
+    }
+
     // Crear admin de la clínica si viene en el body
     let adminId = null;
     if (admin_email && admin_password) {
@@ -1141,6 +1189,14 @@ router.put("/:id", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO"), async (req,
        titulo_medico !== undefined ? (titulo_medico ? 1 : 0) : null, id]
     );
     olvidarZona(id);
+
+    // «Cada médico sus pacientes»: solo lo cambia el Super Admin o el administrador
+    if (req.body.pacientes_por_medico !== undefined && (req.user.super || req.user.tipo === "ADMIN")) {
+      const acceso = require("../utils/accesoPacientes");
+      await acceso.asegurarEsquema();
+      await pool.query("UPDATE clinicas SET pacientes_por_medico=? WHERE id=?", [req.body.pacientes_por_medico ? 1 : 0, id]);
+      acceso.limpiarCache(id);
+    }
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });

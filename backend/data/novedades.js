@@ -538,4 +538,13 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "centros-varios-medicos",
+    version: "1.65",
+    titulo: "Para centros con varios médicos",
+    descripcion: "Si su centro tiene varios médicos, ahora puede pedir que cada uno vea solo sus pacientes, citas y consultas (administración y recepción ven todo). En el perfil del paciente aparece «Compartir» y «Pasar a otro médico». Si el centro es de varias especialidades, cada médico ve los módulos de la suya (Usuarios → «Área en el centro»). Pídalo a soporte para activarlo.",
+    icono: "bi-hospital",
+    audiencia: "ADMIN",
+    importante: false,
+  },
 ];

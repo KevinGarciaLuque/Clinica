@@ -5,6 +5,7 @@
 const router = require("express").Router();
 const pool   = require("../db");
 const auth   = require("../middlewares/auth");
+const { negarSiNoPuede, filtroPacientes } = require("../utils/accesoPacientes");
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 const clinicaOf = (req) =>
@@ -88,6 +89,10 @@ router.get("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","S
 
     if (paciente_id) { sql += " AND h.paciente_id = ?"; params.push(paciente_id); }
     if (cita_id)     { sql += " AND h.cita_id = ?";     params.push(cita_id); }
+    // Modo «Cada médico sus pacientes» (sin efecto si está apagado)
+    if (paciente_id && await negarSiNoPuede(req, res, paciente_id)) return;
+    const fp = await filtroPacientes(req, "p");
+    if (fp.sql) { sql += fp.sql; params.push(...fp.params); }
 
     sql += " ORDER BY h.creado_en DESC LIMIT ? OFFSET ?";
     params.push(limit, offset);
@@ -151,6 +156,7 @@ router.get("/:id", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA"
       [id, cid]
     );
     if (!hist) return res.status(404).json({ ok: false, msg: "No encontrado" });
+    if (await negarSiNoPuede(req, res, hist.paciente_id)) return;
 
     // prescripciones + items
     const [prescripciones] = await pool.query(
@@ -384,6 +390,7 @@ router.post("/:id/firmar", auth("MEDICO","SUPER_ADMIN"), async (req, res) => {
 router.get("/paciente/:paciente_id/antecedentes", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
   try {
     const cid = clinicaOf(req);
+    if (await negarSiNoPuede(req, res, req.params.paciente_id)) return;
     const [rows] = await pool.query(
       "SELECT * FROM antecedentes_paciente WHERE clinica_id=? AND paciente_id=? AND activo=1 ORDER BY tipo, registrado_en DESC",
       [cid, req.params.paciente_id]
@@ -442,6 +449,7 @@ router.delete("/antecedente/:id", auth("MEDICO","ADMIN","SUPER_ADMIN"), async (r
 router.get("/paciente/:paciente_id/alergias", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
   try {
     const cid = clinicaOf(req);
+    if (await negarSiNoPuede(req, res, req.params.paciente_id)) return;
     const [rows] = await pool.query(
       "SELECT * FROM alergias_paciente WHERE clinica_id=? AND paciente_id=? AND activo=1",
       [cid, req.params.paciente_id]
@@ -492,6 +500,7 @@ router.delete("/alergia/:id", auth("MEDICO","ADMIN","SUPER_ADMIN"), async (req, 
 router.get("/paciente/:paciente_id/resumen", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","SUPER_ADMIN"), async (req, res) => {
   try {
     const cid = clinicaOf(req);
+    if (await negarSiNoPuede(req, res, req.params.paciente_id)) return;
     const { paciente_id } = req.params;
     const { exclude_id } = req.query;
 

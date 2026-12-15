@@ -12,6 +12,14 @@ const crypto = require("crypto");
 const auth   = require("../middlewares/auth");
 const { enviarEmail, templateCredenciales } = require("../utils/mailer");
 const { urlPublica } = require("../utils/urlPublica");
+const { asegurarEsquemaAreas, areasDeClinica } = require("../utils/areasClinica");
+
+// Especialidad del médico dentro de un centro multiespecialidad (solo áreas de esa clínica)
+async function areaValida(clinicaId, areaId) {
+  if (!areaId) return null;
+  const areas = await areasDeClinica(clinicaId, { conBase: true });
+  return areas.some((a) => a.id === Number(areaId)) ? Number(areaId) : null;
+}
 
 function generarPassword() {
   return crypto.randomBytes(9).toString("base64url");
@@ -112,8 +120,9 @@ router.get("/", auth("SUPER_ADMIN","ADMIN","RECEPCIONISTA"), async (req, res) =>
     const { tipo } = req.query;
     await ensureNombreDisplayColumn();
     await ensureFuncionColumn();
+    await asegurarEsquemaAreas();
     let sql = `SELECT u.id, u.nombres, u.apellidos, u.nombre_display, u.sexo, u.email, u.tipo, u.activo, u.funcion_clinica,
-                      u.telefono, u.numero_colegiatura, u.firma_url,
+                      u.telefono, u.numero_colegiatura, u.firma_url, u.area_tipo_id,
                       e.nombre AS especialidad, e.id AS especialidad_id,
                       u.creado_en
                FROM usuarios u
@@ -185,8 +194,9 @@ router.get("/:id", auth("SUPER_ADMIN","ADMIN"), async (req, res) => {
     await ensureNombreDisplayColumn();
     await ensureFuncionColumn();
     const clinicaId = req.user.super ? null : req.user.clinica_id;
+    await asegurarEsquemaAreas();
     let sql = `SELECT u.id, u.clinica_id, u.nombres, u.apellidos, u.nombre_display, u.sexo, u.email, u.tipo,
-                      u.activo, u.funcion_clinica, u.telefono, u.numero_colegiatura, u.firma_url,
+                      u.activo, u.funcion_clinica, u.telefono, u.numero_colegiatura, u.firma_url, u.area_tipo_id,
                       e.nombre AS especialidad, e.id AS especialidad_id
                FROM usuarios u LEFT JOIN especialidades e ON e.id = u.especialidad_id
                WHERE u.id=?`;
@@ -256,6 +266,12 @@ router.post("/", auth("SUPER_ADMIN","ADMIN"), async (req, res) => {
       await pool.query("UPDATE usuarios SET sexo=? WHERE id=?", [sexo, r.insertId]);
     }
 
+    if (req.body.area_tipo_id) {
+      await asegurarEsquemaAreas();
+      const area = await areaValida(clinicaId, req.body.area_tipo_id);
+      if (area) await pool.query("UPDATE usuarios SET area_tipo_id=? WHERE id=?", [area, r.insertId]);
+    }
+
     res.status(201).json({ ok: true, id: r.insertId });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
@@ -305,6 +321,10 @@ router.put("/:id", auth("SUPER_ADMIN","ADMIN"), async (req, res) => {
     if (numero_colegiatura !== undefined) { fields.push("numero_colegiatura=?"); values.push(numero_colegiatura || null); }
     if (firma_url    !== undefined) { fields.push("firma_url=?");          values.push(firma_url || null); }
     if (activo       !== undefined) { fields.push("activo=?");             values.push(activo); }
+    if (req.body.area_tipo_id !== undefined) {
+      await asegurarEsquemaAreas();
+      fields.push("area_tipo_id=?"); values.push(await areaValida(rows[0].clinica_id, req.body.area_tipo_id));
+    }
 
     // Función clínica: solo aplica a médicos de clínicas de endocrinología ("" / null = médico normal)
     let funcionFinal;

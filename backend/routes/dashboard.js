@@ -10,6 +10,7 @@ const pool   = require("../db");
 const { DIA_SQL, RANGO_SQL } = require("../utils/rangoDias");
 const auth   = require("../middlewares/auth");
 const { filtroSucursal } = require("../utils/sucursales");
+const { restringido, filtroPacientes } = require("../utils/accesoPacientes");
 
 let _ndReady = false;
 async function ensureNombreDisplayColumn() {
@@ -39,6 +40,11 @@ router.get("/stats", auth(), async (req, res) => {
     const finSem    = new Date(inicioSem);
     finSem.setDate(finSem.getDate() + 6);
 
+    // Modo «Cada médico sus pacientes»: el médico ve sus números (sin efecto si está apagado)
+    const fp = await filtroPacientes(req, "pacientes");
+    const priv = await restringido(req);
+    const fc = priv ? { sql: " AND medico_id = ?", params: [req.user.id] } : { sql: "", params: [] };
+
     const [
       [totalPacientes],
       [citasHoy],
@@ -47,28 +53,28 @@ router.get("/stats", auth(), async (req, res) => {
       [ultimosPacientes],
     ] = await Promise.all([
       pool.query(
-        "SELECT COUNT(*) AS total FROM pacientes WHERE clinica_id=? AND activo=1",
-        [clinicaId]
+        `SELECT COUNT(*) AS total FROM pacientes WHERE clinica_id=? AND activo=1${fp.sql}`,
+        [clinicaId, ...fp.params]
       ),
       pool.query(
-        `SELECT COUNT(*) AS total FROM citas WHERE clinica_id=? AND ${DIA_SQL("inicio")}${fs.sql}`,
-        [clinicaId, hoy, hoy, ...fs.params]
+        `SELECT COUNT(*) AS total FROM citas WHERE clinica_id=? AND ${DIA_SQL("inicio")}${fs.sql}${fc.sql}`,
+        [clinicaId, hoy, hoy, ...fs.params, ...fc.params]
       ),
       pool.query(
-        `SELECT COUNT(*) AS total FROM citas WHERE clinica_id=? AND ${RANGO_SQL("inicio")}${fs.sql}`,
-        [clinicaId, inicioSem.toISOString().slice(0,10), finSem.toISOString().slice(0,10), ...fs.params]
+        `SELECT COUNT(*) AS total FROM citas WHERE clinica_id=? AND ${RANGO_SQL("inicio")}${fs.sql}${fc.sql}`,
+        [clinicaId, inicioSem.toISOString().slice(0,10), finSem.toISOString().slice(0,10), ...fs.params, ...fc.params]
       ),
       pool.query(
         `SELECT estado, COUNT(*) AS total
-         FROM citas WHERE clinica_id=? AND ${DIA_SQL("inicio")}${fs.sql}
+         FROM citas WHERE clinica_id=? AND ${DIA_SQL("inicio")}${fs.sql}${fc.sql}
          GROUP BY estado`,
-        [clinicaId, hoy, hoy, ...fs.params]
+        [clinicaId, hoy, hoy, ...fs.params, ...fc.params]
       ),
       pool.query(
         `SELECT id, nombres, apellidos, telefono, creado_en
-         FROM pacientes WHERE clinica_id=? AND activo=1
+         FROM pacientes WHERE clinica_id=? AND activo=1${fp.sql}
          ORDER BY id DESC LIMIT 5`,
-        [clinicaId]
+        [clinicaId, ...fp.params]
       ),
     ]);
 
@@ -98,6 +104,7 @@ router.get("/sala-espera", auth(), async (req, res) => {
       ? req.query.fecha
       : new Date().toLocaleDateString('en-CA');
     const fs = await filtroSucursal(req, "c.sucursal_id");
+    const priv = await restringido(req);
 
     const [rows] = await pool.query(
       `SELECT c.id,
@@ -113,9 +120,9 @@ router.get("/sala-espera", auth(), async (req, res) => {
        JOIN usuarios  u  ON u.id = c.medico_id
        LEFT JOIN especialidades e ON e.id = u.especialidad_id
        WHERE c.clinica_id=? AND ${DIA_SQL("c.inicio")}
-         AND c.estado NOT IN ('CANCELADA','NO_ASISTIO')${fs.sql}
+         AND c.estado NOT IN ('CANCELADA','NO_ASISTIO')${fs.sql}${priv ? " AND c.medico_id = ?" : ""}
        ORDER BY c.inicio ASC`,
-      [clinicaId, hoy, hoy, ...fs.params]
+      [clinicaId, hoy, hoy, ...fs.params, ...(priv ? [req.user.id] : [])]
     );
 
     const [[{ total: totalRecepcionistas }]] = await pool.query(

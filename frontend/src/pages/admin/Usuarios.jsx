@@ -8,7 +8,7 @@ const TIPOS = ["ADMIN", "MEDICO", "PSICOLOGO", "ENFERMERA", "RECEPCIONISTA"];
 const EMPTY = {
   nombres: "", apellidos: "", nombre_display: "", sexo: "", email: "", password: "",
   tipo: "RECEPCIONISTA", especialidad_id: "", telefono: "",
-  numero_colegiatura: "", activo: 1, funcion_clinica: "",
+  numero_colegiatura: "", activo: 1, funcion_clinica: "", area_tipo_id: "",
 };
 
 const TIPO_CONFIG = {
@@ -92,6 +92,15 @@ export default function Usuarios() {
     : tipoClaveAdmin;
   const esEndocrinologia = tipoClaveClinica === "endocrinologia";
 
+  // Centro multiespecialidad: especialidades (áreas) del centro, si las tiene
+  const [areas, setAreas] = useState([]);
+  useEffect(() => {
+    const cid = esSuperAdmin ? clinicaSeleccionada : "";
+    if (esSuperAdmin && !cid) return;
+    api.get("/clinicas/areas", { params: esSuperAdmin ? { clinica_id: cid, con_base: 1 } : { con_base: 1 } })
+      .then((r) => setAreas(r.data.data || [])).catch(() => setAreas([]));
+  }, [esSuperAdmin, clinicaSeleccionada]);
+
   const cargar = useCallback(async () => {
     const cid = esSuperAdmin ? clinicaSeleccionada : (user?.clinica_id || "");
     if (!cid) return;
@@ -122,6 +131,7 @@ export default function Usuarios() {
       especialidad_id: u.especialidad_id || "",
       telefono: u.telefono || "", numero_colegiatura: u.numero_colegiatura || "",
       activo: u.activo, funcion_clinica: u.funcion_clinica || "",
+      area_tipo_id: u.area_tipo_id ? String(u.area_tipo_id) : "",
     });
     setEditId(u.id); setError(""); setShowModal(true);
   };
@@ -132,6 +142,8 @@ export default function Usuarios() {
       const payload = { ...form };
       if (!payload.password) delete payload.password;
       if (!payload.especialidad_id) delete payload.especialidad_id;
+      if (!areas.length) delete payload.area_tipo_id;
+      else payload.area_tipo_id = payload.area_tipo_id ? Number(payload.area_tipo_id) : null;
       if (esSuperAdmin && clinicaSeleccionada) payload.clinica_id = Number(clinicaSeleccionada);
       if (editId) await api.put(`/usuarios/${editId}`, payload);
       else await api.post("/usuarios", payload);
@@ -347,6 +359,13 @@ export default function Usuarios() {
                     <span style={{ fontSize: 12, color: u.especialidad ? "#334155" : "#cbd5e1" }}>
                       {u.especialidad || "—"}
                     </span>
+                    {u.area_tipo_id && areas.some((a) => a.id === Number(u.area_tipo_id)) && (
+                      <div style={{ marginTop: 3 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: "#0f766e", background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: 999, padding: "1px 8px" }}>
+                          Área: {areas.find((a) => a.id === Number(u.area_tipo_id))?.nombre}
+                        </span>
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: "12px 14px" }}>
                     <span style={{
@@ -607,6 +626,30 @@ export default function Usuarios() {
                         <option value="">— Sin especialidad —</option>
                         {especialidades.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
                       </select>
+                    </div>
+                  </FieldGroup>
+                )}
+
+                {areas.length > 0 && ["MEDICO", "PSICOLOGO", "ENFERMERA"].includes(form.tipo) && (
+                  <FieldGroup label="Área en el centro">
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {[{ id: "", nombre: "Todas", icono: "bi-grid" }, ...areas].map((a) => {
+                        const active = String(form.area_tipo_id || "") === String(a.id);
+                        return (
+                          <button key={a.id || "todas"} type="button"
+                            onClick={() => setForm({ ...form, area_tipo_id: a.id ? String(a.id) : "" })}
+                            style={{
+                              padding: "7px 14px", borderRadius: 9, cursor: "pointer", fontSize: 12, fontWeight: 600,
+                              background: active ? "#0d9488" : "#f0fdfa", color: active ? "#fff" : "#0f766e",
+                              border: `1.5px solid ${active ? "#0d9488" : "#99f6e4"}`, transition: "all .15s",
+                            }}>
+                            <i className={`bi ${a.icono && String(a.icono).startsWith("bi-") ? a.icono : "bi-heart-pulse"} me-1`} />{a.nombre}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 6 }}>
+                      Centro multiespecialidad: verá los módulos comunes y los de su especialidad. Los pacientes se comparten entre todo el centro.
                     </div>
                   </FieldGroup>
                 )}
