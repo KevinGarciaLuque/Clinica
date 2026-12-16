@@ -20,6 +20,7 @@ dayjs.extend(require("dayjs/plugin/timezone"));
 const pool   = require("../db");
 const auth   = require("../middlewares/auth");
 const { tituloMedico } = require("../utils/tituloMedico");
+const { expandirAntecedentes } = require("../utils/antecedentes");
 
 const ROLES = ["ADMIN", "MEDICO", "PSICOLOGO", "ENFERMERA", "RECEPCIONISTA", "SUPER_ADMIN"];
 const clinicaDe = (req) => (req.user.super ? req.tenant?.clinica_id : req.user.clinica_id);
@@ -336,7 +337,7 @@ router.get("/:pacienteId", auth(...ROLES), async (req, res) => {
     const antecedentes = await opcional(async () => (await pool.query(
       `SELECT tipo, descripcion FROM antecedentes_paciente
        WHERE paciente_id = ? AND clinica_id = ? AND activo = 1
-       ORDER BY registrado_en DESC LIMIT 12`, [pid, clinicaId]))[0]);
+       ORDER BY registrado_en DESC`, [pid, clinicaId]))[0]);
 
     res.json({
       ok: true,
@@ -352,7 +353,7 @@ router.get("/:pacienteId", auth(...ROLES), async (req, res) => {
         },
         clinica: clinica || null,
         alergias,
-        antecedentes,
+        antecedentes: expandirAntecedentes(antecedentes, { resumen: true }).slice(0, 20),
         consultas,
         diagnosticos,
         asistencia,

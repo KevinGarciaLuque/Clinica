@@ -1724,7 +1724,7 @@ export default function PerfilPaciente() {
 
           {/* Sub-tab: Alergias y Antecedentes */}
           {subTabHistorial === "antecedentes" && (
-            <AntecedentesClinico pacienteId={id} sexo={paciente.sexo} />
+            <AntecedentesClinico pacienteId={id} sexo={paciente.sexo} fechaNacimiento={paciente.fecha_nacimiento} />
           )}
 
           {/* Sub-tab: Historial de Consultas */}

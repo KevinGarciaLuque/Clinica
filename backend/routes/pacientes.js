@@ -16,6 +16,7 @@ const hoySql = async (clinicaId) => `DATE(${ahoraLocalSql(await zonaClinica(clin
 const { requireModulo } = require("../middlewares/moduloPermiso");
 const { titleCaseNombre, buscarDuplicados } = require("../utils/pacientesDuplicados");
 const { asegurarEsquema: asegurarAcceso, modoPrivado, filtroPacientes, negarSiNoPuede, ROLES_PRIVADOS } = require("../utils/accesoPacientes");
+const { expandirAntecedentes } = require("../utils/antecedentes");
 
 const PACIENTE_EXPORT_COLUMNS = [
   { header: "ID",                     key: "id",                            width: 8  },
@@ -163,7 +164,7 @@ async function getResumenClinico(pacienteId) {
     estudios: estudios
       .map(e => `${fechaCorta(e.creado_en)} [${e.tipo}] ${e.descripcion || ""} (${e.estado})${e.resultados ? `: ${e.resultados}` : ""}`.trim())
       .join("\n"),
-    antecedentes: antecedentes.map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
+    antecedentes: expandirAntecedentes(antecedentes).map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
     alergias: alergias.map(a => `${a.agente} (${a.tipo}, ${a.severidad})${a.reaccion ? ` - ${a.reaccion}` : ""}`).join("; "),
   };
 }
@@ -185,7 +186,7 @@ function formatResumenClinico({ citas = [], historias = [], recetaItems = [], es
     estudios: estudios
       .map(e => `${fechaCorta(e.creado_en)} [${e.tipo}] ${e.descripcion || ""} (${e.estado})${e.resultados ? `: ${e.resultados}` : ""}`.trim())
       .join("\n"),
-    antecedentes: antecedentes.map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
+    antecedentes: expandirAntecedentes(antecedentes).map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
     alergias: alergias.map(a => `${a.agente} (${a.tipo}, ${a.severidad})${a.reaccion ? ` - ${a.reaccion}` : ""}`).join("; "),
   };
 }

@@ -547,4 +547,13 @@ module.exports = [
     audiencia: "ADMIN",
     importante: false,
   },
+  {
+    clave: "antecedentes-formulario-unico",
+    version: "1.66",
+    titulo: "Antecedentes más completos",
+    descripcion: "La pestaña Antecedentes es ahora igual en la consulta y en el expediente. En pacientes menores de 18 años incluye «Nacimiento y desarrollo» (prenatales, natales, posnatales y control de esfínteres), y en Patológicos se agregaron los antecedentes hospitalarios.",
+    icono: "bi-journal-medical",
+    audiencia: "MEDICOS",
+    importante: false,
+  },
 ];

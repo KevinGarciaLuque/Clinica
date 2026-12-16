@@ -14,6 +14,7 @@ dayjs.extend(require("dayjs/plugin/utc"));
 dayjs.extend(require("dayjs/plugin/timezone"));
 const pool   = require("../db");
 const auth   = require("../middlewares/auth");
+const { expandirAntecedentes } = require("../utils/antecedentes");
 
 const ROLES = ["ADMIN", "MEDICO", "PSICOLOGO", "ENFERMERA", "RECEPCIONISTA", "SUPER_ADMIN"];
 const clinicaDe = (req) => (req.user.super ? req.tenant?.clinica_id : req.user.clinica_id);
@@ -61,7 +62,7 @@ router.get("/:pacienteId", auth(...ROLES), async (req, res) => {
       seccion(async () => (await pool.query(
         `SELECT tipo, descripcion FROM antecedentes_paciente
          WHERE paciente_id = ? AND clinica_id = ? AND activo = 1
-         ORDER BY registrado_en DESC LIMIT 10`, [pid, clinicaId]))[0], []),
+         ORDER BY registrado_en DESC`, [pid, clinicaId]))[0], []),
 
       // Últimas dos consultas con signos vitales (para ver si cambió el peso / la presión)
       seccion(async () => {
@@ -132,7 +133,8 @@ router.get("/:pacienteId", auth(...ROLES), async (req, res) => {
       ok: true,
       data: {
         paciente: { nombres: p.nombres, apellidos: p.apellidos, edad, sexo: p.sexo, grupo_sanguineo: p.grupo_sanguineo, fecha_nacimiento: p.fecha_nacimiento ? dayjs(p.fecha_nacimiento).format("YYYY-MM-DD") : null },
-        alergias, antecedentes, vitales, medicamentos, estudios, asistencia, control, saldo,
+        alergias, antecedentes: expandirAntecedentes(antecedentes, { resumen: true }).slice(0, 12),
+        vitales, medicamentos, estudios, asistencia, control, saldo,
       },
     });
   } catch (e) {

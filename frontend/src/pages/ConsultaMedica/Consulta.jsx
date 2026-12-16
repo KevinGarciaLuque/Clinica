@@ -24,7 +24,7 @@ import ModalConsultaSinCita from "./ModalConsultaSinCita";
 import SoapTab from "./SoapTab";
 import PrescripcionTab from "./PrescripcionTab";
 import EstudiosTab from "./EstudiosTab";
-import AntecedentesTab from "./AntecedentesTab";
+import AntecedentesClinico from "../../components/AntecedentesClinico";
 import DermaTab from "./DermaTab";
 import DocumentosTab from "./DocumentosTab";
 import InsumosConsulta from "../../components/inventario/InsumosConsulta";
@@ -1012,8 +1012,11 @@ export default function Consulta() {
 
           {/* ── Antecedentes ── */}
           {visitada("antecedentes") && (
-            <div style={ocultoSi("antecedentes")}><AntecedentesTab
+            <div style={ocultoSi("antecedentes")}><AntecedentesClinico
+              key={paciente?.id || pacId}
               pacienteId={paciente?.id || pacId}
+              sexo={paciente?.sexo}
+              fechaNacimiento={paciente?.fecha_nacimiento}
               firmada={soloLectura}
             /></div>
           )}

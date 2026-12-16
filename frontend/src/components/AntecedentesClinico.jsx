@@ -1,9 +1,11 @@
 /**
  * Antecedentes Clínicos del Paciente
- * Tabs: AHF | APNP | APP | AGO | Alergias
+ * Formulario único para la consulta y el expediente.
+ * Tabs: Nacimiento y desarrollo (menores de 18) | AHF | APNP | APP | AGO | Alergias
  * Guiado por el diseño de iDAMedic Evolution
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
+import dayjs from "dayjs";
 import api from "../api/api";
 
 const APNP_INITIAL = {
@@ -16,11 +18,63 @@ const APNP_INITIAL = {
 
 const APP_INITIAL = {
   eruptivos: "", tumorales: "", infecciosos: "", enfermedades: "",
-  quirurgicos: "", transfusionales: "", traumaticos: "", alergicos: ""
+  quirurgicos: "", hospitalarios: "", transfusionales: "", traumaticos: "", alergicos: ""
 };
 
-export default function AntecedentesClinico({ pacienteId, sexo }) {
-  const [tab, setTab] = useState("ahf");
+const PERINATAL_INITIAL = {
+  controles_prenatales: "", numero_controles: "", ultrasonido: "", ultrasonido_detalle: "",
+  edad_gestacional: "", peso_nacer: "", tipo_parto: "", anestesia_madre: "", apgar_1: "", apgar_5: "",
+  alimentacion: "", complicaciones: "", ingreso: "", ingreso_detalle: "",
+  esfinter_urinario: "", esfinter_intestinal: ""
+};
+
+// Campos del formulario de nacimiento y desarrollo, por grupo
+const PERINATAL_GRUPOS = [
+  { titulo: "Prenatales", icono: "bi-person-hearts", campos: [
+    { key: "controles_prenatales", label: "Controles prenatales", opciones: ["Sí", "No"] },
+    { key: "numero_controles", label: "Número de controles" },
+    { key: "ultrasonido", label: "Ultrasonido prenatal", opciones: ["Sí", "No"] },
+    { key: "ultrasonido_detalle", label: "Hallazgos del ultrasonido", ancho: true },
+  ] },
+  { titulo: "Natales", icono: "bi-hospital", campos: [
+    { key: "edad_gestacional", label: "Edad gestacional", ejemplo: "Ej: 38 semanas" },
+    { key: "peso_nacer", label: "Peso al nacer", ejemplo: "Ej: 3200 g" },
+    { key: "tipo_parto", label: "Tipo de parto", opciones: ["Parto vaginal", "Cesárea"] },
+    { key: "anestesia_madre", label: "Anestesia de la madre", ejemplo: "Ej: epidural, ninguna" },
+    { key: "apgar_1", label: "APGAR al minuto 1" },
+    { key: "apgar_5", label: "APGAR a los 5 minutos" },
+  ] },
+  { titulo: "Posnatales", icono: "bi-heart", campos: [
+    { key: "alimentacion", label: "Alimentación", ejemplo: "Ej: lactancia materna exclusiva 6 meses", ancho: true },
+    { key: "complicaciones", label: "Complicaciones", ancho: true },
+    { key: "ingreso", label: "Ingreso hospitalario", opciones: ["Sí", "No"] },
+    { key: "ingreso_detalle", label: "Motivo y duración del ingreso" },
+  ] },
+  { titulo: "Control de esfínteres", icono: "bi-calendar-check", campos: [
+    { key: "esfinter_urinario", label: "Edad de control urinario", ejemplo: "Ej: 2 años y medio" },
+    { key: "esfinter_intestinal", label: "Edad de control intestinal", ejemplo: "Ej: 2 años" },
+  ] },
+];
+
+// Anotaciones cortas (las que antes se agregaban desde la consulta)
+const TIPOS_NOTA = {
+  patologico: "Patológico", quirurgico: "Quirúrgico", hospitalario: "Hospitalario",
+  familiar: "Familiar", ginecobstetrico: "Gineco-obstétrico", habitos: "Hábitos", otros: "Otros",
+};
+const TIPOS_SECCION = ["ahf", "apnp", "app", "ago", "perinatal"];
+
+// Lee una sección guardada como JSON; si era texto plano lo conserva en el primer campo
+const leerSeccion = (ants, tipo, defaults) => {
+  const found = ants.find(a => a.tipo === tipo);
+  if (!found?.descripcion) return { ...defaults };
+  try { return { ...defaults, ...JSON.parse(found.descripcion) }; }
+  catch { return { ...defaults, [Object.keys(defaults)[0]]: found.descripcion }; }
+};
+
+export default function AntecedentesClinico({ pacienteId, sexo, fechaNacimiento, firmada = false }) {
+  const uid = useId();
+  const esMenor = !!fechaNacimiento && dayjs().diff(dayjs(String(fechaNacimiento).slice(0, 10)), "year") < 18;
+  const [tabElegida, setTab] = useState(null);
   const [antecedentes, setAntecedentes] = useState([]);
   const [alergias, setAlergias] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -32,14 +86,21 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
   const [formAPNP, setFormAPNP] = useState({ ...APNP_INITIAL });
   const [formAPP, setFormAPP] = useState({ ...APP_INITIAL });
   const [formAGO, setFormAGO] = useState({ descripcion: "" });
+  const [formPeri, setFormPeri] = useState({ ...PERINATAL_INITIAL });
+  const [nota, setNota] = useState({ tipo: "patologico", descripcion: "" });
   const [nuevaAlergia, setNuevaAlergia] = useState({
     agente: "", tipo: "MEDICAMENTO", severidad: "MODERADA", reaccion: ""
   });
 
-  useEffect(() => { cargar(); }, [pacienteId]);
+  const llenarFormularios = (ants) => {
+    setFormAHF(leerSeccion(ants, "ahf", { familiares: "", otros: "" }));
+    setFormAPNP(leerSeccion(ants, "apnp", APNP_INITIAL));
+    setFormAPP(leerSeccion(ants, "app", APP_INITIAL));
+    setFormAGO(leerSeccion(ants, "ago", { descripcion: "" }));
+    setFormPeri(leerSeccion(ants, "perinatal", PERINATAL_INITIAL));
+  };
 
   const cargar = async () => {
-    setLoading(true);
     try {
       const [resAnt, resAl] = await Promise.all([
         api.get(`/historias/paciente/${pacienteId}/antecedentes`),
@@ -48,22 +109,28 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
       const ants = resAnt.data.data || [];
       setAntecedentes(ants);
       setAlergias(resAl.data.data || []);
-
-      const parseAnt = (tipo, defaults) => {
-        const found = ants.find(a => a.tipo === tipo);
-        if (!found) return { ...defaults };
-        try { return { ...defaults, ...JSON.parse(found.descripcion) }; }
-        catch { return defaults; }
-      };
-
-      setFormAHF(parseAnt("ahf", { familiares: "", otros: "" }));
-      setFormAPNP(parseAnt("apnp", { ...APNP_INITIAL }));
-      setFormAPP(parseAnt("app", { ...APP_INITIAL }));
-      setFormAGO(parseAnt("ago", { descripcion: "" }));
+      llenarFormularios(ants);
     } catch (e) {
       console.log("Error cargando antecedentes:", e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  useEffect(() => { if (pacienteId) cargar(); }, [pacienteId]);
+
+  const guardarNota = async () => {
+    if (!nota.descripcion.trim()) return;
+    setGuardando(true);
+    try {
+      await api.post(`/historias/paciente/${pacienteId}/antecedentes`, nota);
+      setNota({ tipo: "patologico", descripcion: "" });
+      await cargar();
+      setMsg({ tipo: "success", texto: "Anotación guardada" });
+    } catch (err) {
+      setMsg({ tipo: "danger", texto: err?.response?.data?.msg || "Error al guardar" });
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -130,14 +197,14 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
             <input
               className="form-check-input"
               type="radio"
-              name={name}
-              id={`${name}_${opt}`}
+              name={`${uid}${name}`}
+              id={`${uid}${name}_${opt}`}
               value={opt}
               checked={value === opt}
               onChange={() => onChange(opt)}
               disabled={!editando}
             />
-            <label className="form-check-label small" htmlFor={`${name}_${opt}`}>{opt}</label>
+            <label className="form-check-label small" htmlFor={`${uid}${name}_${opt}`}>{opt}</label>
           </div>
         ))}
       </div>
@@ -153,26 +220,41 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
     </button>
   );
 
+  const hay = (tipo) => antecedentes.some(a => a.tipo === tipo);
   const tabs = [
+    ...(esMenor || hay("perinatal") ? [{ key: "perinatal", label: "Nacimiento", full: "Nacimiento y desarrollo", icon: "bi-balloon" }] : []),
     { key: "ahf",  label: "AHF",  full: "Heredo Familiares",  icon: "bi-people" },
     { key: "apnp", label: "APNP", full: "No Patológicos",     icon: "bi-person-badge" },
     { key: "app",  label: "APP",  full: "Patológicos",         icon: "bi-heart-pulse" },
-    ...(sexo === "F" ? [{ key: "ago", label: "AGO", full: "Gineco-Obstétricos", icon: "bi-gender-female" }] : []),
+    ...(sexo === "F" || hay("ago") ? [{ key: "ago", label: "AGO", full: "Gineco-Obstétricos", icon: "bi-gender-female" }] : []),
     { key: "alergias", label: "Alergias", full: "Alergias", icon: "bi-exclamation-diamond" }
   ];
+
+  const tab = tabs.some(t => t.key === tabElegida) ? tabElegida : tabs[0].key;
+  const notas = antecedentes.filter(a => !TIPOS_SECCION.includes(a.tipo));
 
   const severidadColor = { LEVE: "success", MODERADA: "warning", SEVERA: "danger", MORTAL: "dark" };
 
   return (
     <div className="card shadow-sm">
       <div className="card-header bg-white p-0">
+        {/* Alergias siempre a la vista */}
+        {alergias.length > 0 && (
+          <div className="d-flex flex-wrap gap-2 px-3 pt-3">
+            {alergias.map(a => (
+              <span key={a.id} className={`badge text-wrap text-start bg-${severidadColor[a.severidad] || "secondary"}`}>
+                ⚠ {a.agente} — {a.severidad}
+              </span>
+            ))}
+          </div>
+        )}
         {/* Tabs principales estilo iDAMedic */}
         <div className="d-flex border-bottom" style={{ overflowX: "auto" }}>
           {tabs.map(t => (
             <button
               key={t.key}
               className="btn rounded-0 px-3 px-md-4 py-3 border-0 position-relative"
-              onClick={() => { setTab(t.key); setEditando(false); setMsg({ tipo: "", texto: "" }); }}
+              onClick={() => { setTab(t.key); llenarFormularios(antecedentes); setEditando(false); setMsg({ tipo: "", texto: "" }); }}
               style={{
                 fontWeight: tab === t.key ? 700 : 500,
                 color: tab === t.key ? "#214a87" : "#6c757d",
@@ -189,7 +271,7 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
         </div>
       </div>
 
-      <div className="card-body p-4">
+      <div className="card-body p-3 p-md-4">
         {/* Mensajes */}
         {msg.texto && (
           <div className={`alert alert-${msg.tipo} alert-dismissible fade show py-2 mb-3`}>
@@ -201,15 +283,52 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
         )}
 
         {/* Botón editar (excepto alergias) */}
-        {tab !== "alergias" && (
+        {tab !== "alergias" && !firmada && (
           <div className="d-flex justify-content-end mb-3">
             <button
               className={`btn btn-sm ${editando ? "btn-outline-secondary" : "btn-outline-primary"}`}
-              onClick={() => setEditando(!editando)}
+              onClick={() => { if (editando) llenarFormularios(antecedentes); setEditando(!editando); }}
             >
               <i className={`bi ${editando ? "bi-x-lg" : "bi-pencil"} me-1`} />
               {editando ? "Cancelar" : "Editar"}
             </button>
+          </div>
+        )}
+
+        {/* Nacimiento y desarrollo */}
+        {tab === "perinatal" && (
+          <div>
+            {PERINATAL_GRUPOS.map(g => (
+              <div key={g.titulo} className="mb-3">
+                <h6 className="fw-bold mb-3 text-primary">
+                  <i className={`bi ${g.icono} me-2`} />{g.titulo}
+                </h6>
+                <div className="row g-3">
+                  {g.campos.map(c => (
+                    <div key={c.key} className={c.ancho ? "col-12" : "col-sm-6"}>
+                      {c.opciones ? (
+                        <RadioGroup label={c.label} name={c.key} value={formPeri[c.key]} options={c.opciones}
+                          onChange={(v) => setFormPeri(f => ({ ...f, [c.key]: v }))} />
+                      ) : (
+                        <>
+                          <label className="form-label fw-semibold small mb-1" htmlFor={`${uid}${c.key}`}>{c.label}</label>
+                          <input
+                            id={`${uid}${c.key}`}
+                            className="form-control form-control-sm"
+                            value={formPeri[c.key]}
+                            onChange={(e) => setFormPeri(f => ({ ...f, [c.key]: e.target.value }))}
+                            disabled={!editando}
+                            placeholder={editando ? c.ejemplo || "" : ""}
+                            style={{ backgroundColor: editando ? "#fff" : "#f8f9fa" }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {editando && <BtnGuardar onClick={() => guardarSeccion("perinatal", formPeri)} />}
           </div>
         )}
 
@@ -234,14 +353,14 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
               />
             </div>
             <div className="mb-4">
-              <label className="form-label fw-semibold">Otros (perinatales, neonatales, etc.)</label>
+              <label className="form-label fw-semibold">Otros</label>
               <textarea
                 className="form-control"
                 rows={3}
                 value={formAHF.otros}
                 onChange={(e) => setFormAHF(f => ({ ...f, otros: e.target.value }))}
                 disabled={!editando}
-                placeholder="Ej: Nacimiento 36 SG, cesárea por preeclampsia, peso 2450g, lloró al nacer..."
+                placeholder="Otros datos familiares de importancia..."
                 style={{ resize: "vertical", backgroundColor: editando ? "#fff" : "#f8f9fa" }}
               />
             </div>
@@ -365,6 +484,7 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
                 { key: "infecciosos",     label: "Infecciosos",     icon: "bi-virus" },
                 { key: "enfermedades",    label: "Enfermedades",    icon: "bi-clipboard2-pulse" },
                 { key: "quirurgicos",     label: "Quirúrgicos",     icon: "bi-scissors" },
+                { key: "hospitalarios",   label: "Hospitalarios",   icon: "bi-hospital" },
                 { key: "transfusionales", label: "Transfusionales", icon: "bi-droplet-half" },
                 { key: "traumaticos",     label: "Traumáticos",     icon: "bi-bandaid" },
                 { key: "alergicos",       label: "Alérgicos",       icon: "bi-exclamation-triangle" },
@@ -422,7 +542,7 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
             </h6>
 
             {/* Formulario para agregar */}
-            <div className="bg-light rounded p-3 mb-4">
+            {!firmada && <div className="bg-light rounded p-3 mb-4">
               <div className="row g-2 align-items-end">
                 <div className="col-md-3">
                   <label className="form-label fw-semibold small">Agente / Sustancia</label>
@@ -468,7 +588,7 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
                   </button>
                 </div>
               </div>
-            </div>
+            </div>}
 
             {/* Lista de alergias */}
             {alergias.length === 0 ? (
@@ -500,14 +620,46 @@ export default function AntecedentesClinico({ pacienteId, sexo }) {
                         </td>
                         <td className="text-muted">{a.reaccion || "—"}</td>
                         <td>
-                          <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarAlergia(a.id)}>
-                            <i className="bi bi-trash" />
-                          </button>
+                          {!firmada && (
+                            <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarAlergia(a.id)}>
+                              <i className="bi bi-trash" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Anotaciones cortas */}
+        {tab !== "alergias" && (notas.length > 0 || !firmada) && (
+          <div className="border-top mt-4 pt-3">
+            <h6 className="fw-bold small mb-2">Anotaciones</h6>
+            {notas.map(a => (
+              <div key={a.id} className="small mb-1 text-break">
+                <span className="text-muted fw-semibold">{TIPOS_NOTA[a.tipo] || a.tipo}:</span> {a.descripcion}
+              </div>
+            ))}
+            {!firmada && (
+              <div className="row g-2 mt-1">
+                <div className="col-md-3">
+                  <select className="form-select form-select-sm" value={nota.tipo}
+                    onChange={(e) => setNota(n => ({ ...n, tipo: e.target.value }))}>
+                    {Object.entries(TIPOS_NOTA).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-7">
+                  <input className="form-control form-control-sm" placeholder="Anotación rápida"
+                    value={nota.descripcion} onChange={(e) => setNota(n => ({ ...n, descripcion: e.target.value }))} />
+                </div>
+                <div className="col-md-2">
+                  <button className="btn btn-outline-primary btn-sm w-100" onClick={guardarNota}
+                    disabled={guardando || !nota.descripcion.trim()}>Agregar</button>
+                </div>
               </div>
             )}
           </div>
