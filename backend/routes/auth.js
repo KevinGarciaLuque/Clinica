@@ -1,5 +1,6 @@
 const router       = require("express").Router();
 const pool         = require("../db");
+const { esLimitado } = require("../utils/accesoLimitado");
 const argon2       = require("argon2");
 const jwt          = require("jsonwebtoken");
 const crypto       = require("crypto");
@@ -58,6 +59,12 @@ function registrarAcceso(pool, { usuario_id, clinica_id, nombres, apellidos, ema
 }
 
 // POST /api/auth/login
+// ¿Es recepción con acceso limitado? (la consulta del login no trae todas las columnas)
+async function limitadoDe(id) {
+  const [[u]] = await pool.query("SELECT * FROM usuarios WHERE id=? LIMIT 1", [id]);
+  return esLimitado(u);
+}
+
 router.post("/login", limiterLogin, async (req, res) => {
   try {
     const { email, password, clinica_slug } = req.body;
@@ -287,6 +294,7 @@ async function construirSesion(user) {
       email: user.email,
       tipo: user.tipo,
       super: esSuper,
+      acceso_limitado: await limitadoDe(user.id),
       foto_url: extra.foto_url || null,
     },
   };
@@ -397,7 +405,7 @@ router.get("/me", auth(), async (req, res) => {
       );
     }
     if (!rows.length) return res.status(404).json({ ok: false, msg: "Usuario no encontrado" });
-    res.json({ ok: true, data: { ...rows[0], sexo: await sexoDe(req.user.uid) } });
+    res.json({ ok: true, data: { ...rows[0], sexo: await sexoDe(req.user.uid), acceso_limitado: req.user.acceso_limitado } });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }
@@ -473,7 +481,7 @@ router.put("/me", auth(), async (req, res) => {
         [req.user.uid]
       );
     }
-    res.json({ ok: true, data: { ...rows[0], sexo: await sexoDe(req.user.uid) } });
+    res.json({ ok: true, data: { ...rows[0], sexo: await sexoDe(req.user.uid), acceso_limitado: req.user.acceso_limitado } });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }

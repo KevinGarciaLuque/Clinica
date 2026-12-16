@@ -2,6 +2,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useNovedades, abrirPanelNovedades } from "../utils/novedades";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 
 /* ─── Paleta ─────────────────────────────────────────────────────── */
 const C = {
@@ -70,6 +71,13 @@ const superItems = [
   { to: "/superadmin/landing",         label: "Página Pública",  icon: "bi-globe2" },
   { to: "/superadmin/marketing-medico", label: "Marketing Médico", icon: "bi-megaphone-fill" },
   { to: "/superadmin/novedades",       label: "Novedades",       icon: "bi-stars" },
+];
+
+// Recepción con acceso limitado (pre-clínica)
+const MENU_LIMITADO = [
+  { to: "/pacientes",      label: "Pacientes",      icon: "bi-people-fill" },
+  { to: "/signos-vitales", label: "Signos vitales", icon: "bi-heart-pulse-fill" },
+  { to: "/citas",          label: "Citas",          icon: "bi-calendar-check-fill" },
 ];
 
 /** Renderiza ícono: Bootstrap Icons (bi-*) o emoji/texto */
@@ -536,7 +544,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavigate }) {
   const novedades = useNovedades();
   const { user, modulos } = useAuth();
   const initials = `${user?.nombres?.[0] ?? ""}${user?.apellidos?.[0] ?? ""}`;
-  const { super: sItems, main, gestion, admin } = getMenuSections(user?.tipo, modulos);
+  const { super: sItems, main, gestion, admin } = esLimitado(user)
+    ? { super: [], main: MENU_LIMITADO, gestion: [], admin: [] }
+    : getMenuSections(user?.tipo, modulos);
   const [showFotoModal, setShowFotoModal] = useState(false);
 
   return (

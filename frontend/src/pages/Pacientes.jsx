@@ -7,6 +7,7 @@ import api from "../api/api";
 import { nombreMedico } from "../utils/medico";
 import { CAMPOS_NOMBRE, capitalizarNombre } from "../utils/nombres";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 import AnimatedFeedbackModal from "../components/AnimatedFeedbackModal";
 import ModalConsultaSinCita from "../components/ModalConsultaSinCita";
 import { useFuncionClinica, rutaConsulta } from "../utils/funcionClinica";
@@ -99,7 +100,8 @@ const preloadPerfilPaciente = () => {
 
 export default function Pacientes() {
   const { user, modulos }  = useAuth();
-  const tieneCrecimiento = modulos.some(m => m.clave === "curva_crecimiento");
+  const limitado = esLimitado(user);
+  const tieneCrecimiento = !limitado && modulos.some(m => m.clave === "curva_crecimiento");
   const navigate = useNavigate();
   const funcionClinica = useFuncionClinica();
   const [searchParams] = useSearchParams();
@@ -446,7 +448,7 @@ export default function Pacientes() {
             url={`${origenPublico()}/registro?clinica_id=${user?.clinica_id || ""}&modo=nuevo`}
             mensaje="Regístrate como paciente nuevo y crea tu ficha médica en línea:"
           />
-          {["ADMIN", "MEDICO", "PSICOLOGO", "RECEPCIONISTA"].includes(user?.tipo) && (
+          {!limitado && ["ADMIN", "MEDICO", "PSICOLOGO", "RECEPCIONISTA"].includes(user?.tipo) && (
             <Link
               to="/pacientes/importar"
               title="Agregar muchos pacientes a la vez desde un Excel"
@@ -936,6 +938,17 @@ export default function Pacientes() {
                           }}>
                           <i className="bi bi-file-earmark-medical" /> Expediente
                         </Link>
+                        {limitado ? (
+                          <Link
+                            to={`/signos-vitales?paciente_id=${p.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              background: "rgba(16,185,129,0.1)", borderRadius: 6, padding: "6px 12px", color: "#10b981",
+                              fontSize: 12, fontWeight: 600, textDecoration: "none", display: "flex", alignItems: "center", gap: 4,
+                            }}>
+                            <i className="bi bi-heart-pulse" /> Signos
+                          </Link>
+                        ) : (<>
                         <Link 
                           to={`/historia/${p.id}`}
                           onClick={(e) => e.stopPropagation()}
@@ -957,6 +970,7 @@ export default function Pacientes() {
                           }}>
                           <i className={`bi ${checkingCita ? "bi-hourglass-split" : "bi-plus-circle"}`} /> Consulta
                         </button>
+                        </>)}
                         {tieneCrecimiento && (
                           <Link
                             to={`/pacientes/${p.id}/perfil?tab=crecimiento`}

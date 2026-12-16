@@ -9,6 +9,7 @@
 
 const jwt = require("jsonwebtoken");
 const pool = require("../db");
+const { esLimitado, rutaPermitida } = require("../utils/accesoLimitado");
 
 /**
  * @param {...string} roles - Roles permitidos. Si no se pasa ninguno, acepta cualquier rol autenticado.
@@ -38,7 +39,7 @@ function auth(...roles) {
 
       // 3. Verificar que el usuario sigue activo en la BD
       const [rows] = await pool.query(
-        "SELECT id, clinica_id, tipo, activo FROM usuarios WHERE id=? LIMIT 1",
+        "SELECT * FROM usuarios WHERE id=? LIMIT 1",
         [payload.uid]
       );
 
@@ -54,6 +55,11 @@ function auth(...roles) {
           ok: false,
           msg: `Acceso denegado. Requiere: ${roles.join(", ")}`,
         });
+      }
+
+      // Recepción con acceso limitado: solo lo de su lista
+      if (esLimitado(user) && !rutaPermitida(req)) {
+        return res.status(403).json({ ok: false, msg: "Tu usuario no tiene acceso a esta sección" });
       }
 
       // 5. Para usuarios que NO son SUPER_ADMIN, verificar que el tenant coincida
@@ -104,6 +110,7 @@ function auth(...roles) {
         clinica_id: user.clinica_id,
         tipo: user.tipo,
         super: user.tipo === "SUPER_ADMIN",
+        acceso_limitado: esLimitado(user),
       };
 
       next();

@@ -556,4 +556,13 @@ module.exports = [
     audiencia: "MEDICOS",
     importante: false,
   },
+  {
+    clave: "recepcion-preclinica",
+    version: "1.67",
+    titulo: "Recepción con acceso limitado",
+    descripcion: "En Usuarios, al crear o editar una recepcionista puede marcar «Acceso limitado (pre-clínica)»: solo registra y edita pacientes, maneja citas, sube documentos y anota signos vitales. El médico ve esos signos ya llenos al abrir la consulta del día.",
+    icono: "bi-person-lock",
+    audiencia: "ADMIN",
+    importante: false,
+  },
 ];

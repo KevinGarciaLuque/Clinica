@@ -8,7 +8,7 @@ const TIPOS = ["ADMIN", "MEDICO", "PSICOLOGO", "ENFERMERA", "RECEPCIONISTA"];
 const EMPTY = {
   nombres: "", apellidos: "", nombre_display: "", sexo: "", email: "", password: "",
   tipo: "RECEPCIONISTA", especialidad_id: "", telefono: "",
-  numero_colegiatura: "", activo: 1, funcion_clinica: "", area_tipo_id: "",
+  numero_colegiatura: "", activo: 1, funcion_clinica: "", area_tipo_id: "", acceso_limitado: 0,
 };
 
 const TIPO_CONFIG = {
@@ -132,6 +132,7 @@ export default function Usuarios() {
       telefono: u.telefono || "", numero_colegiatura: u.numero_colegiatura || "",
       activo: u.activo, funcion_clinica: u.funcion_clinica || "",
       area_tipo_id: u.area_tipo_id ? String(u.area_tipo_id) : "",
+      acceso_limitado: Number(u.acceso_limitado) === 1 ? 1 : 0,
     });
     setEditId(u.id); setError(""); setShowModal(true);
   };
@@ -628,6 +629,19 @@ export default function Usuarios() {
                       </select>
                     </div>
                   </FieldGroup>
+                )}
+
+                {form.tipo === "RECEPCIONISTA" && (
+                  <label className="d-flex align-items-start gap-2 p-2 rounded-3 mb-3" style={{ cursor: "pointer", background: "#f8fafc", border: "1.5px solid #e2e8f0" }}>
+                    <input type="checkbox" className="form-check-input mt-1 flex-shrink-0" checked={!!form.acceso_limitado}
+                      onChange={(e) => setForm({ ...form, acceso_limitado: e.target.checked ? 1 : 0 })} />
+                    <span style={{ fontSize: 13 }}>
+                      <strong>Acceso limitado (pre-clínica)</strong>
+                      <span className="d-block" style={{ fontSize: 11.5, color: "#64748b" }}>
+                        Solo pacientes (registrar y editar), citas, signos vitales y subir documentos. No ve consultas, recetas ni facturación.
+                      </span>
+                    </span>
+                  </label>
                 )}
 
                 {areas.length > 0 && ["MEDICO", "PSICOLOGO", "ENFERMERA"].includes(form.tipo) && (

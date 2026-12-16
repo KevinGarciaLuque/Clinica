@@ -221,6 +221,7 @@ app.use("/api/opiniones",      require("./routes/opiniones"));
 app.use("/api/controles",      require("./routes/controles"));
 app.use("/api/novedades",      require("./routes/novedades"));
 app.use("/api/antes-de-entrar", require("./routes/antesDeEntrar"));
+app.use("/api/signos-vitales",  require("./routes/signosVitales"));
 app.use("/api/evolucion",       require("./routes/evolucion"));
 app.use("/api/documentos-word", require("./routes/documentosWord"));
 
@@ -843,6 +844,9 @@ const pool = require("./db");
     } else {
       console.log("✅ [auto-migrate] citas.estado OK");
     }
+
+    // Columna acceso_limitado (recepción de pre-clínica)
+    await require("./utils/accesoLimitado").asegurarEsquema();
 
     // Columna two_factor_enabled en usuarios (2FA por correo, opcional por usuario)
     const [col2fa] = await pool.query(`

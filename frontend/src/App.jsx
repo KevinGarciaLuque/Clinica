@@ -5,6 +5,7 @@ import AppLayout from "./components/AppLayout";
 
 import Login from "./pages/Login";
 
+const SignosVitales = lazy(() => import("./pages/SignosVitales"));
 const Dashboard       = lazy(() => import("./pages/Dashboard"));
 const Estadisticas    = lazy(() => import("./pages/Estadisticas"));
 const Facturacion     = lazy(() => import("./pages/Facturacion"));
@@ -179,6 +180,7 @@ export default function App() {
         <Route path="/pacientes/importar"     element={<Suspense fallback={<PageSkeleton />}><ImportarPacientes /></Suspense>} />
         <Route path="/pacientes/:id/perfil"   element={<Suspense fallback={<PageSkeleton />}><PerfilPaciente /></Suspense>} />
         <Route path="/citas"                  element={<Citas />} />
+        <Route path="/signos-vitales"         element={<Suspense fallback={<PageSkeleton />}><SignosVitales /></Suspense>} />
         <Route path="/facturacion"            element={<Facturacion />} />
         <Route path="/caja"                   element={<Caja />} />
         <Route path="/finanzas"               element={<Finanzas />} />

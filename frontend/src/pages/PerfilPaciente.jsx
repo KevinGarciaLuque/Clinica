@@ -13,6 +13,7 @@ import dayjs from "dayjs";
 import api from "../api/api";
 import { prefijoDr, tituloMedicoActivo, nombreMedico } from "../utils/medico";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 import AnimatedFeedbackModal from "../components/AnimatedFeedbackModal";
 
 const API_BASE_PP = (import.meta.env.VITE_API_URL || "http://localhost:5000");
@@ -107,6 +108,7 @@ export default function PerfilPaciente() {
   const streamRef = useRef(null);
 
   const { modulos, user } = useAuth();
+  const limitado = esLimitado(user);
   const puedeEliminar = ["ADMIN", "MEDICO", "SUPER_ADMIN"].includes(user?.tipo);
   const tieneModulo = (clave) => modulos.some(m => m.clave === clave);
 
@@ -140,7 +142,7 @@ export default function PerfilPaciente() {
   // entrando a "Datos Generales", que es lo que más usa); si no, "Datos Generales"
   const tabInicial = tieneModulo("consulta") && user?.tipo !== "RECEPCIONISTA" ? "evolucion" : "datos";
   // Las pestañas viejas de endocrinología ahora están dentro de «Diabetes»
-  const [tab, setTab] = useState(["endo_historia", "endo_seguimientos"].includes(tabParam) ? "diabetes" : VALID_TABS.includes(tabParam) ? tabParam : tabInicial);
+  const [tab, setTab] = useState(["endo_historia", "endo_seguimientos"].includes(tabParam) ? "diabetes" : VALID_TABS.includes(tabParam) && !(limitado && !["datos", "examenes"].includes(tabParam)) ? tabParam : tabInicial);
   const [vistaDiabetes, setVistaDiabetes] = useState(tabParam === "endo_historia" ? "historia" : "seguimientos");
   
   // Edición datos generales
@@ -922,7 +924,7 @@ export default function PerfilPaciente() {
     "consentimientos_esteticos", "seguimiento_postop", "biopsias_patologia"
   ].some(clave => tieneModulo(clave));
 
-  const TABS_PERFIL = [
+  const TABS_TODAS = [
     ...(tieneModulo("consulta")
       ? [{ key: "evolucion", label: "Evolución", short: "Evolución", icon: "bi-graph-up-arrow", color: "#2563eb" }]
       : []),
@@ -969,6 +971,8 @@ export default function PerfilPaciente() {
       ? [{ key: "eliminar", label: "Eliminar Paciente", short: "Eliminar", icon: "bi-trash", danger: true }]
       : []),
   ];
+  // Recepción limitada: solo datos del paciente y documentos
+  const TABS_PERFIL = limitado ? TABS_TODAS.filter(t => ["datos", "examenes"].includes(t.key)) : TABS_TODAS;
 
   return (
     <div style={{ margin: "-1.5rem", width: "calc(100% + 3rem)", minHeight: "100vh", background: "#f0f2f5", display: "flex", flexDirection: "column" }}>
@@ -1042,7 +1046,7 @@ export default function PerfilPaciente() {
           </div>
 
           {/* Botón Nueva Consulta */}
-          <div className="d-flex align-items-center gap-2">
+          <div className={limitado ? "d-none" : "d-flex align-items-center gap-2"}>
             {tieneModulo("exportar_pacientes") && (
               <>
                 <a
@@ -1163,7 +1167,7 @@ export default function PerfilPaciente() {
       {/* ══════════════════════════════════════════════════════ */}
 
       {/* «Cada médico sus pacientes»: responsable y compartir (solo si la clínica lo usa) */}
-      <MedicosPaciente pacienteId={id} />
+      {!limitado && <MedicosPaciente pacienteId={id} />}
 
       {/* ─────────────────────────────────────────────────────── */}
       {/* TAB 1: DATOS GENERALES */}
@@ -2114,12 +2118,12 @@ export default function PerfilPaciente() {
                               >
                                 <i className="bi bi-download" />
                               </a>
-                              <button
+                              {!limitado && <button
                                 className="btn btn-sm btn-outline-danger"
                                 onClick={() => setDocAEliminar(doc)}
                               >
                                 <i className="bi bi-trash" />
-                              </button>
+                              </button>}
                             </div>
                           </div>
                         </div>

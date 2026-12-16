@@ -380,7 +380,7 @@ router.get("/tiene-recepcionista", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOG
     const clinicaId = req.user.super ? req.tenant?.clinica_id : req.user.clinica_id;
     if (!clinicaId) return res.json({ ok: true, data: false });
     const [[row]] = await pool.query(
-      "SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1",
+      "SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1 AND COALESCE(acceso_limitado,0)=0",
       [clinicaId]
     );
     res.json({ ok: true, data: row.total > 0 });

@@ -126,7 +126,7 @@ router.get("/sala-espera", auth(), async (req, res) => {
     );
 
     const [[{ total: totalRecepcionistas }]] = await pool.query(
-      `SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1`,
+      `SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1 AND COALESCE(acceso_limitado,0)=0`,
       [clinicaId]
     );
 

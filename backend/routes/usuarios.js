@@ -96,6 +96,7 @@ async function sincronizarModulosFuncion(usuarioId, funcion) {
 }
 
 // GET /api/usuarios/mi-funcion  → función clínica del usuario autenticado
+const { asegurarEsquema: asegurarAccesoLimitado } = require("../utils/accesoLimitado");
 router.get("/mi-funcion", auth(), async (req, res) => {
   try {
     await ensureFuncionColumn();
@@ -121,8 +122,9 @@ router.get("/", auth("SUPER_ADMIN","ADMIN","RECEPCIONISTA"), async (req, res) =>
     await ensureNombreDisplayColumn();
     await ensureFuncionColumn();
     await asegurarEsquemaAreas();
+    await asegurarAccesoLimitado();
     let sql = `SELECT u.id, u.nombres, u.apellidos, u.nombre_display, u.sexo, u.email, u.tipo, u.activo, u.funcion_clinica,
-                      u.telefono, u.numero_colegiatura, u.firma_url, u.area_tipo_id,
+                      u.telefono, u.numero_colegiatura, u.firma_url, u.area_tipo_id, u.acceso_limitado,
                       e.nombre AS especialidad, e.id AS especialidad_id,
                       u.creado_en
                FROM usuarios u
@@ -266,6 +268,11 @@ router.post("/", auth("SUPER_ADMIN","ADMIN"), async (req, res) => {
       await pool.query("UPDATE usuarios SET sexo=? WHERE id=?", [sexo, r.insertId]);
     }
 
+    if (tipo === "RECEPCIONISTA" && Number(req.body.acceso_limitado) === 1) {
+      await asegurarAccesoLimitado();
+      await pool.query("UPDATE usuarios SET acceso_limitado=1 WHERE id=?", [r.insertId]);
+    }
+
     if (req.body.area_tipo_id) {
       await asegurarEsquemaAreas();
       const area = await areaValida(clinicaId, req.body.area_tipo_id);
@@ -324,6 +331,14 @@ router.put("/:id", auth("SUPER_ADMIN","ADMIN"), async (req, res) => {
     if (req.body.area_tipo_id !== undefined) {
       await asegurarEsquemaAreas();
       fields.push("area_tipo_id=?"); values.push(await areaValida(rows[0].clinica_id, req.body.area_tipo_id));
+    }
+
+    // Acceso limitado: solo tiene sentido en recepción
+    const tipoNuevo = tipo !== undefined ? tipo : rows[0].tipo;
+    if (req.body.acceso_limitado !== undefined || tipoNuevo !== "RECEPCIONISTA") {
+      await asegurarAccesoLimitado();
+      fields.push("acceso_limitado=?");
+      values.push(tipoNuevo === "RECEPCIONISTA" && Number(req.body.acceso_limitado) === 1 ? 1 : null);
     }
 
     // Función clínica: solo aplica a médicos de clínicas de endocrinología ("" / null = médico normal)

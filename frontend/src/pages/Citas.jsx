@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Calendar, dayjsLocalizer, Views } from "react-big-calendar";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 import withDragAndDrop from "react-big-calendar/lib/addons/dragAndDrop";
 import dayjs from "dayjs";
 import { hoyClinica } from "../utils/zonaClinica";
@@ -1166,7 +1167,7 @@ export default function Citas() {
           onMostrarConfirmDelete={() => setShowConfirmDelete(true)}
           onEditar={() => { setShowDet(false); setShowEdit(true); }}
           onRecordatorio={abrirRecordatorio}
-          onVerHistoria={verHistoriaClinica}
+          onVerHistoria={esLimitado(user) ? null : verHistoriaClinica}
           onControl={() => { setShowDet(false); setShowControl(true); }}
         />
       )}
@@ -2256,9 +2257,11 @@ function ModalDetalle({ event, onClose, onEstado, onCancelar, onMostrarConfirmDe
             <button className="dcm-btn dcm-ghost" onClick={onRecordatorio}>
               <i className="bi bi-bell"></i> Recordatorio
             </button>
-            <button className="dcm-btn dcm-ghost" onClick={onVerHistoria}>
-              <i className="bi bi-journal-medical"></i> Historia
-            </button>
+            {onVerHistoria && (
+              <button className="dcm-btn dcm-ghost" onClick={onVerHistoria}>
+                <i className="bi bi-journal-medical"></i> Historia
+              </button>
+            )}
             {c.estado !== "CANCELADA" && onControl && (
               <button className="dcm-btn dcm-ghost" onClick={onControl}>
                 <i className="bi bi-arrow-repeat"></i> Control
