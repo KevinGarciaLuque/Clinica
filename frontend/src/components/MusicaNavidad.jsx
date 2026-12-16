@@ -5,6 +5,7 @@
  * Mientras suena, el botón emite ondas para que se vea desde dónde silenciarla.
  * Si se silencia, queda recordado en ese navegador. Solo en temporada navideña.
  * Mientras suena, junto al botón aparece una barra para subir o bajar el volumen (también se recuerda).
+ * La barra se esconde al tocar en otro lado; vuelve al pasar el ratón o tocar el botón.
  */
 import { useEffect, useRef, useState } from "react";
 import { esTemporadaNavidad } from "../utils/temporada";
@@ -12,7 +13,7 @@ import { esTemporadaNavidad } from "../utils/temporada";
 const CLAVE = "musica_navidad_silencio";
 const ARCHIVO = "/navidad.mp3";
 const CLAVE_VOL = "musica_navidad_volumen";
-const VOL_INICIAL = 20;
+const VOL_INICIAL = 15;
 const leerVolumen = () => {
   try { const v = Number(localStorage.getItem(CLAVE_VOL)); return localStorage.getItem(CLAVE_VOL) != null && v >= 0 && v <= 100 ? v : VOL_INICIAL; } catch { return VOL_INICIAL; }
 };
@@ -85,6 +86,14 @@ export default function MusicaNavidad() {
   const audio = useRef({ ctx: null, master: null, timer: null, siguiente: 0, mp3: null });
   const [volumen, setVolumenEstado] = useState(leerVolumen);
   const volRef = useRef(volumen);
+  const [abierta, setAbierta] = useState(true); // barra de volumen a la vista
+  const cajaRef = useRef(null);
+  useEffect(() => {
+    if (!sonando || !abierta) return undefined;
+    const fuera = (e) => { if (!cajaRef.current?.contains(e.target)) setAbierta(false); };
+    document.addEventListener("pointerdown", fuera);
+    return () => document.removeEventListener("pointerdown", fuera);
+  }, [sonando, abierta]);
   // Si existe /navidad.mp3 (carpeta frontend/public), se usa esa canción; si no, Jingle Bells
   const [cancion, setCancion] = useState(null);
   const [revisado, setRevisado] = useState(false); // ya se sabe qué canción tocar
@@ -200,6 +209,12 @@ export default function MusicaNavidad() {
   if (!activo) return null;
 
   const alternar = () => {
+    if (sonando && !abierta) {
+      // Con la barra escondida, el primer toque solo la muestra
+      setAbierta(true);
+      return;
+    }
+    setAbierta(true);
     if (sonando) {
       detener();
       setSilencio(true);
@@ -233,16 +248,16 @@ export default function MusicaNavidad() {
         @keyframes musicaLatido { 0%,100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(-8deg); } }
         @media (prefers-reduced-motion: reduce) { .musica-nav-btn.on i, .musica-nav-ondas > span { animation: none; } }
       `}</style>
-      <div className="musica-nav">
+      <div className="musica-nav" ref={cajaRef} onPointerEnter={(e) => { if (e.pointerType === "mouse") setAbierta(true); }}>
         <span className="musica-nav-ondas">
           {sonando && <><span /><span /><span /></>}
           <button type="button" className={`musica-nav-btn ${sonando ? "on" : ""}`} onClick={alternar}
-            title={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}
-            aria-label={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}>
+            title={!sonando ? "Escuchar música navideña" : abierta ? "Silenciar música navideña" : "Volumen de la música"}
+            aria-label={!sonando ? "Escuchar música navideña" : abierta ? "Silenciar música navideña" : "Volumen de la música"}>
             <i className={`bi ${sonando ? "bi-music-note-beamed" : "bi-volume-mute-fill"}`} />
           </button>
         </span>
-        {sonando && (
+        {sonando && abierta && (
           <label className="musica-nav-vol" title="Volumen de la música">
             <i className={`bi ${volumen === 0 ? "bi-volume-off-fill" : volumen < 50 ? "bi-volume-down-fill" : "bi-volume-up-fill"}`} />
             <input type="range" min="0" max="100" step="5" value={volumen}
