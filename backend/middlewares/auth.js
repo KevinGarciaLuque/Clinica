@@ -10,6 +10,7 @@
 const jwt = require("jsonwebtoken");
 const pool = require("../db");
 const { esLimitado, rutaPermitida } = require("../utils/accesoLimitado");
+const { usaDatosDeOtraClinica, RECHAZO } = require("../utils/pertenencia");
 
 /**
  * @param {...string} roles - Roles permitidos. Si no se pasa ninguno, acepta cualquier rol autenticado.
@@ -112,6 +113,11 @@ function auth(...roles) {
         super: user.tipo === "SUPER_ADMIN",
         acceso_limitado: esLimitado(user),
       };
+
+      // 8. Paciente, cita, consulta o médico que vengan en la petición deben ser de su clínica
+      if (user.tipo !== "SUPER_ADMIN" && user.clinica_id && await usaDatosDeOtraClinica(req, user.clinica_id)) {
+        return res.status(404).json(RECHAZO);
+      }
 
       next();
     } catch (e) {
