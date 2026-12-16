@@ -54,6 +54,39 @@ async function ensureTablas() {
   const [colRango] = await pool.query("SHOW COLUMNS FROM catalogo_parametros_nefrologia LIKE 'rango'");
   if (!colRango.length) await pool.query("ALTER TABLE catalogo_parametros_nefrologia ADD COLUMN rango VARCHAR(120) NULL");
   await agregarEbYCistatina();
+  await agregarOrinaFuncionRenal();
+}
+
+// Una sola vez, en las hojas ya creadas: CrU, ClU, AGu y Osm U al final de Orina - Función Renal.
+async function agregarOrinaFuncionRenal() {
+  const clave = "nefrologia_orina_cru_clu_agu_osm";
+  const [[ya]] = await pool.query("SELECT clave FROM migraciones_unicas WHERE clave = ?", [clave]);
+  if (ya) return;
+
+  const CATEGORIA = "Orina - Función Renal";
+  const [clinicas] = await pool.query(
+    "SELECT DISTINCT clinica_id FROM catalogo_parametros_nefrologia WHERE categoria = ? AND activo = 1",
+    [CATEGORIA]
+  );
+  for (const { clinica_id } of clinicas) {
+    for (const nombre of ["CrU", "ClU", "AGu", "Osm U"]) {
+      const [[existe]] = await pool.query(
+        "SELECT id FROM catalogo_parametros_nefrologia WHERE clinica_id = ? AND activo = 1 AND nombre = ? LIMIT 1",
+        [clinica_id, nombre]
+      );
+      if (existe) continue;
+      const [[{ ultimo }]] = await pool.query(
+        "SELECT MAX(orden) AS ultimo FROM catalogo_parametros_nefrologia WHERE clinica_id = ? AND categoria = ? AND activo = 1",
+        [clinica_id, CATEGORIA]
+      );
+      await pool.query("UPDATE catalogo_parametros_nefrologia SET orden = orden + 1 WHERE clinica_id = ? AND orden > ?", [clinica_id, ultimo]);
+      await pool.query(
+        "INSERT INTO catalogo_parametros_nefrologia (clinica_id, categoria, nombre, orden) VALUES (?, ?, ?, ?)",
+        [clinica_id, CATEGORIA, nombre, ultimo + 1]
+      );
+    }
+  }
+  await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES (?)", [clave]);
 }
 
 // Una sola vez, en las hojas ya creadas: EB junto a PCO2/HCO3 (se renombra, así se
@@ -107,6 +140,8 @@ const DEFAULT_PARAMETROS = [
   ["Orina - Función Renal", "Microalbuminuria"], ["Orina - Función Renal", "CaU/Ca/Cr"],
   ["Orina - Función Renal", "NaU/FeNa"], ["Orina - Función Renal", "KU/FeK"],
   ["Orina - Función Renal", "AU/AU/Cr"], ["Orina - Función Renal", "PU/%RP"],
+  ["Orina - Función Renal", "CrU"], ["Orina - Función Renal", "ClU"],
+  ["Orina - Función Renal", "AGu"], ["Orina - Función Renal", "Osm U"],
   ["Química Sanguínea", "Anion Gap"],
   ["Inmunología/Serología", "VES/PCR/Procalci"], ["Inmunología/Serología", "C3/C4"],
   ["Inmunología/Serología", "ANA/DNAn"], ["Inmunología/Serología", "ASO/ANKA"],

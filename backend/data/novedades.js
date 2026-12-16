@@ -575,4 +575,14 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "hoja-analitica-orina-funcion-renal",
+    version: "1.69",
+    titulo: "Más exámenes de orina en la Hoja analítica",
+    descripcion: "En «Orina - Función Renal» ahora están CrU, ClU, AGu y Osm U.",
+    icono: "bi-clipboard2-plus",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];
