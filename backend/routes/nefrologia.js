@@ -53,6 +53,36 @@ async function ensureTablas() {
   // Rango normal del examen (texto: "0.3-0.7", "<1", "135-145 / 3.5-5" para los dobles como Na/K)
   const [colRango] = await pool.query("SHOW COLUMNS FROM catalogo_parametros_nefrologia LIKE 'rango'");
   if (!colRango.length) await pool.query("ALTER TABLE catalogo_parametros_nefrologia ADD COLUMN rango VARCHAR(120) NULL");
+  await agregarEbYCistatina();
+}
+
+// Una sola vez, en las hojas ya creadas: EB junto a PCO2/HCO3 (se renombra, así se
+// conservan los resultados) y Cistatina C al final de Gases/Orina.
+async function agregarEbYCistatina() {
+  const clave = "nefrologia_eb_cistatina";
+  await pool.query(`CREATE TABLE IF NOT EXISTS migraciones_unicas (
+    clave VARCHAR(100) PRIMARY KEY, aplicada_en DATETIME DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  const [[ya]] = await pool.query("SELECT clave FROM migraciones_unicas WHERE clave = ?", [clave]);
+  if (ya) return;
+
+  await pool.query(
+    "UPDATE catalogo_parametros_nefrologia SET nombre = 'PCO2/HCO3/EB' WHERE categoria = 'Gases/Orina' AND nombre = 'PCO2/HCO3'"
+  );
+  const [clinicas] = await pool.query(
+    `SELECT clinica_id, MAX(orden) AS ultimo FROM catalogo_parametros_nefrologia
+      WHERE categoria = 'Gases/Orina' AND activo = 1
+        AND clinica_id NOT IN (SELECT clinica_id FROM catalogo_parametros_nefrologia WHERE activo = 1 AND nombre LIKE 'Cistatina%')
+      GROUP BY clinica_id`
+  );
+  for (const { clinica_id, ultimo } of clinicas) {
+    await pool.query("UPDATE catalogo_parametros_nefrologia SET orden = orden + 1 WHERE clinica_id = ? AND orden > ?", [clinica_id, ultimo]);
+    await pool.query(
+      "INSERT INTO catalogo_parametros_nefrologia (clinica_id, categoria, nombre, orden) VALUES (?, 'Gases/Orina', 'Cistatina C', ?)",
+      [clinica_id, ultimo + 1]
+    );
+  }
+  await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES (?)", [clave]);
 }
 let tablasListas = null;
 const asegurar = () => { if (!tablasListas) tablasListas = ensureTablas().catch((e) => { tablasListas = null; throw e; }); return tablasListas; };
@@ -71,9 +101,9 @@ const DEFAULT_PARAMETROS = [
   ["Química Sanguínea", "Na/K"], ["Química Sanguínea", "Ca/Ca ionizado/P"], ["Química Sanguínea", "Cl/Mg"],
   ["Química Sanguínea", "Coles/Tg"], ["Química Sanguínea", "PT/Alb"], ["Química Sanguínea", "TGO/TGP"],
   ["Química Sanguínea", "FA/LDH/GGT"], ["Química Sanguínea", "BT/BD/BI"],
-  ["Gases/Orina", "PH/PO2"], ["Gases/Orina", "PCO2/HCO3"], ["Gases/Orina", "Orina PH"],
+  ["Gases/Orina", "PH/PO2"], ["Gases/Orina", "PCO2/HCO3/EB"], ["Gases/Orina", "Orina PH"],
   ["Gases/Orina", "DE/Osmol"], ["Gases/Orina", "Nit/Est Leu"], ["Gases/Orina", "Pror/Sang"],
-  ["Gases/Orina", "Sedimento"], ["Gases/Orina", "Prot. 24h"], ["Gases/Orina", "Índice Pr/Cr"],
+  ["Gases/Orina", "Sedimento"], ["Gases/Orina", "Prot. 24h"], ["Gases/Orina", "Índice Pr/Cr"], ["Gases/Orina", "Cistatina C"],
   ["Orina - Función Renal", "Microalbuminuria"], ["Orina - Función Renal", "CaU/Ca/Cr"],
   ["Orina - Función Renal", "NaU/FeNa"], ["Orina - Función Renal", "KU/FeK"],
   ["Orina - Función Renal", "AU/AU/Cr"], ["Orina - Función Renal", "PU/%RP"],

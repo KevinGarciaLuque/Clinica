@@ -565,4 +565,14 @@ module.exports = [
     audiencia: "ADMIN",
     importante: false,
   },
+  {
+    clave: "hoja-analitica-eb-cistatina",
+    version: "1.68",
+    titulo: "EB y Cistatina C en la Hoja analítica",
+    descripcion: "En Gases/Orina ahora puede anotar el EB junto a PCO2 y HCO3 (PCO2/HCO3/EB), y al final de esa sección está Cistatina C.",
+    icono: "bi-clipboard2-pulse",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];
