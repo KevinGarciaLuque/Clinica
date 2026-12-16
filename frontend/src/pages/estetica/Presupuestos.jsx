@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import usePacientes from "../../hooks/usePacientes";
+import BuscadorPaciente from "../../components/BuscadorPaciente";
 import { useNavigate } from "react-router-dom";
 import api from "../../api/api";
 import { listarEstetica, crearEstetica, actualizarEstetica, eliminarEstetica } from "../../utils/esteticaDatos";
@@ -37,7 +39,6 @@ const ESTADO_COL = {
 };
 
 export default function Presupuestos() {
-  const [pacientes,    setPacientes]   = useState([]);
   const [servicios,    setServicios]   = useState([]);
   const [catalogoProcedimientos, setCatalogoProcedimientos] = useState([]);
   const [presupuestos, setPresupuestos] = useState([]);
@@ -47,6 +48,8 @@ export default function Presupuestos() {
   const [showModal,    setShowModal]   = useState(false);
   const [form,         setForm]        = useState(initForm());
   const [filtroEst,    setFiltroEst]   = useState("");
+  const [busqPac,      setBusqPac]     = useState("");
+  const { pacientes, buscando } = usePacientes(busqPac, [form.paciente_id]);
 
   function initForm() {
     return {
@@ -57,11 +60,9 @@ export default function Presupuestos() {
 
   useEffect(() => {
     Promise.all([
-      api.get("/pacientes"),
       api.get("/servicios"),
       api.get("/catalogos-procedimientos").catch(() => ({ data: { data: [] } })),
-    ]).then(([rP, rS, rProc]) => {
-      setPacientes(rP.data.data || []);
+    ]).then(([rS, rProc]) => {
       setServicios(rS.data.data || []);
       setCatalogoProcedimientos(rProc?.data?.data || []);
     }).catch(() => {});
@@ -364,11 +365,8 @@ export default function Presupuestos() {
                 <div>
                   <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase",
                                    letterSpacing: ".05em", display: "block", marginBottom: 6 }}>Paciente *</label>
-                  <select style={{ ...inputSt }} value={form.paciente_id}
-                    onChange={e => setForm(f => ({ ...f, paciente_id: e.target.value }))} required>
-                    <option value="">— Seleccionar —</option>
-                    {pacientes.map(p => <option key={p.id} value={p.id}>{p.nombres} {p.apellidos}</option>)}
-                  </select>
+                  <BuscadorPaciente pacientes={pacientes} buscando={buscando} texto={busqPac} onTexto={setBusqPac} style={inputSt} required
+                    value={form.paciente_id} onChange={id => setForm(f => ({ ...f, paciente_id: id }))} />
                 </div>
                 <div>
                   <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase",

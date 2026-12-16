@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
+import usePacientes from "../../hooks/usePacientes";
+import coincidePaciente from "../../utils/coincidePaciente";
 import { useAuth } from "../../auth/AuthContext";
 import AnalisisPsicologia from "./AnalisisPsicologia";
 import { ESCALAS_DEF, categoriaEdad, getItemsDef, ETIQUETA_CATEGORIA, COLOR_CATEGORIA } from "./escalas_def";
@@ -399,9 +401,10 @@ export default function ConsultaPsicologia() {
   const [params]  = useSearchParams();
 
   const [tab, setTab]             = useState("sesion");
-  const [pacientes, setPacientes] = useState([]);
   const [paciente, setPaciente]   = useState(null);
   const [busqueda, setBusqueda]   = useState("");
+  const { pacientes } = usePacientes(busqueda, [params.get("paciente_id")]);
+  const abiertoDeUrl = useRef("");
   const [sesiones, setSesiones]   = useState([]);
   const [sesionActiva, setSesionActiva] = useState(null);
   const [historia, setHistoria]   = useState(null);
@@ -443,16 +446,11 @@ export default function ConsultaPsicologia() {
   [edadCategoria]);
 
   useEffect(() => {
-    api.get("/pacientes", { params: { limit: 200 } })
-      .then(r => setPacientes(r.data.data || []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     const pid = params.get("paciente_id");
-    if (pid && pacientes.length) {
+    if (pid && abiertoDeUrl.current !== params.toString()) {
       const p = pacientes.find(x => String(x.id) === String(pid));
-      if (p) seleccionarPaciente(p, params.get("sesion_id"));
+      // La lista crece al buscar: el de la dirección se abre una sola vez
+      if (p) { abiertoDeUrl.current = params.toString(); seleccionarPaciente(p, params.get("sesion_id")); }
     }
   }, [params, pacientes]);
 
@@ -573,9 +571,7 @@ export default function ConsultaPsicologia() {
     setMsg({ tipo: "ok", texto: `${def.nombre} — ${interpretacion}` });
   };
 
-  const pacientesFiltrados = pacientes.filter(p =>
-    `${p.nombres} ${p.apellidos}`.toLowerCase().includes(busqueda.toLowerCase())
-  );
+  const pacientesFiltrados = pacientes.filter(p => coincidePaciente(p, busqueda));
 
   if (mostrarPrint && sesionActiva && sesionActiva !== "nueva") {
     return <PrintSesion sesion={sesionActiva} paciente={paciente} escalas={escalas} user={user} onClose={() => setMostrarPrint(false)} />;
