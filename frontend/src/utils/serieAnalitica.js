@@ -5,8 +5,17 @@ export const numeroDe = (v) => {
   return m ? Number(m[0]) : null;
 };
 
+/** Casillas donde la "/" es parte de un índice y no separa dos datos */
+const CON_INDICE = {
+  "cau/ca/cr": ["CaU", "Ca/Cr"],
+  "au/au/cr": ["AU", "AU/Cr"],
+  "índice pr/cr": ["Índice Pr/Cr"],
+};
+
 /** Nombres de las partes de un examen doble ("Na/K" → ["Na","K"]); uno solo → [nombre] */
 export const partesDe = (param) => {
+  const fijo = CON_INDICE[String(param?.nombre || "").trim().toLowerCase().replace(/\s*\/\s*/g, "/")];
+  if (fijo) return fijo;
   const ps = String(param?.nombre || "").split("/").map((x) => x.trim()).filter(Boolean);
   return ps.length > 1 ? ps : [String(param?.nombre || "").trim()];
 };
@@ -59,6 +68,8 @@ export function seriesDe(param, columnas) {
   return nombres.map((nombre, i) => ({
     key: `${param.id}:${i}`,
     nombre: nombres.length > 1 ? nombre : param.nombre,
+    origen: nombres.length > 1 ? param.nombre : "",
+    categoria: param.categoria || "Otros",
     unidad: nombres.length > 1 ? "" : (param.unidad || ""),
     rango: rangos[i],
     serie: columnas

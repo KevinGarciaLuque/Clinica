@@ -585,4 +585,14 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "hoja-analitica-resumen-evolucion",
+    version: "1.70",
+    titulo: "Resumen de evolución más claro",
+    descripcion: "En la Hoja analítica, la evolución ahora se agrupa como la hoja, muestra el valor anterior y el último, y pone arriba lo que está fuera del rango normal.",
+    icono: "bi-graph-up-arrow",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["hoja_analitica_nefrologia"],
+  },
 ];
