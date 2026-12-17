@@ -958,17 +958,19 @@ export default function Citas() {
             url={`${origenPublico()}/registro?clinica_id=${user?.clinica_id || ""}&modo=cita`}
             mensaje="Agenda tu cita en línea. Si ya eres paciente, solo necesitas tu DNI:"
           />
-          <button
-            type="button"
-            onClick={() => setShowWhatsapp(true)}
-            title="Enviar recordatorios de citas por WhatsApp"
-            style={{
-              background: "#16a34a", border: "none", borderRadius: 8, color: "#fff",
-              padding: "7px 14px", fontSize: "0.83rem", cursor: "pointer",
-              fontWeight: 600, display: "flex", alignItems: "center", gap: 6,
-            }}>
-            <i className="bi bi-whatsapp"></i> Recordatorios
-          </button>
+          {modulos.some((m) => m.clave === "whatsapp_recordatorios") && (
+            <button
+              type="button"
+              onClick={() => setShowWhatsapp(true)}
+              title="Enviar recordatorios de citas por WhatsApp"
+              style={{
+                background: "#16a34a", border: "none", borderRadius: 8, color: "#fff",
+                padding: "7px 14px", fontSize: "0.83rem", cursor: "pointer",
+                fontWeight: 600, display: "flex", alignItems: "center", gap: 6,
+              }}>
+              <i className="bi bi-whatsapp"></i> Recordatorios
+            </button>
+          )}
           <button
             onClick={() => { setSlotInfo(null); setShowNew(true); }}
             style={{

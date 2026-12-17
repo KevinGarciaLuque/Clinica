@@ -17,9 +17,11 @@ const { tituloMedico } = require("../utils/tituloMedico");
 const { enlaceCita, asegurarTabla: asegurarEnlaces } = require("../utils/citaEnlace");
 const { citasConVideo } = require("./videoconsultas");
 const { filtroSucursal } = require("../utils/sucursales");
+const { requireModuloPago } = require("../utils/modulosPago");
 
 const ROLES = ["ADMIN", "MEDICO", "PSICOLOGO", "RECEPCIONISTA", "ENFERMERA", "SUPER_ADMIN"];
 const ESTADOS_ACTIVOS = ["PENDIENTE", "CONFIRMADA", "PENDIENTE_APROBACION"];
+const conPago = requireModuloPago("whatsapp_recordatorios");
 
 const CODIGO_PAIS = {
   HN: "504", GT: "502", SV: "503", NI: "505", CR: "506", PA: "507", MX: "52", US: "1", DO: "1",
@@ -79,7 +81,7 @@ function rellenar(texto, v) {
   return t;
 }
 
-router.get("/", auth(...ROLES), async (req, res) => {
+router.get("/", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);
     if (!clinicaId) return res.status(400).json({ ok: false, msg: "Seleccione una clínica." });
@@ -142,7 +144,7 @@ router.get("/", auth(...ROLES), async (req, res) => {
   }
 });
 
-router.post("/:citaId/enviado", auth(...ROLES), async (req, res) => {
+router.post("/:citaId/enviado", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);
     await asegurarTabla();

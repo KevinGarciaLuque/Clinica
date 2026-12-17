@@ -603,5 +603,6 @@ module.exports = [
     icono: "bi-whatsapp",
     audiencia: "MEDICOS",
     importante: false,
+    modulos: ["whatsapp_recordatorios"],
   },
 ];

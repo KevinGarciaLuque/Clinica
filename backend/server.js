@@ -1001,6 +1001,18 @@ const pool = require("./db");
       console.warn("⚠️  [auto-migrate] módulo nutrición:", e.message);
     }
 
+    // Recordatorios por WhatsApp: se cobra aparte. Solo se registra el módulo; queda apagado
+    // hasta que el SUPER_ADMIN lo active en Permisos (ver utils/modulosPago.js).
+    try {
+      await pool.query(
+        `INSERT IGNORE INTO modulos_sistema (clave, nombre, icono, ruta, disponible, orden, descripcion, para_normal, para_pediatrica)
+         VALUES ('whatsapp_recordatorios', 'Recordatorios por WhatsApp (de pago)', 'bi-whatsapp', '/citas', 1, 48, 'Botón para enviar recordatorios de citas por WhatsApp desde Citas y Recepción', 1, 1)`
+      );
+      console.log("✅ [auto-migrate] módulo recordatorios WhatsApp OK");
+    } catch (e) {
+      console.warn("⚠️  [auto-migrate] módulo recordatorios WhatsApp:", e.message);
+    }
+
     // Cuidados paliativos: tipo de clínica nuevo + pestaña "Escalas" dentro de la consulta
     // (ESAS, PPS, EVA, Zarit, etc. con puntaje y mapa de calor). Solo se activa en clínicas de
     // tipo paliativos; el SUPER_ADMIN puede activarlo en otras.
