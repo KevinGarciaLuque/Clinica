@@ -614,4 +614,14 @@ module.exports = [
     audiencia: "TODOS",
     importante: false,
   },
+  {
+    clave: "recordatorios-en-configuracion",
+    version: "1.73",
+    titulo: "Recordatorios ahora está en Configuración",
+    descripcion: "La pantalla de Recordatorios (correo, SMS, WhatsApp y plantillas) pasó a ser una pestaña dentro de Configuración.",
+    icono: "bi-bell",
+    audiencia: "TODOS",
+    importante: false,
+    modulos: ["recordatorios"],
+  },
 ];

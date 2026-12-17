@@ -165,6 +165,12 @@ function getMenuSections(tipo, modulos) {
     mainItems = [...enPrioridad, ...resto, ...(cumple ? [cumple] : [])];
   }
 
+  // Recordatorios es una pestaña de Configuración: quien tiene Configuración no la ve suelta en el menú
+  const adminBase = tipo === "MEDICO" ? medicoItems : tipo === "ADMIN" || tipo === "SUPER_ADMIN" ? adminItems : [];
+  if (filtrarPorPermiso(adminBase).some(i => i.to === "/admin/config")) {
+    mainItems = mainItems.filter(m => m.to !== "/recordatorios");
+  }
+
   const gestion = GESTION_ORDEN.map(to => mainItems.find(m => m.to === to)).filter(Boolean);
   mainItems = mainItems.filter(m => !GESTION_ORDEN.includes(m.to));
 

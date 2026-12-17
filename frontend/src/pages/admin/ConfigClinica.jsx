@@ -7,6 +7,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { origenPublico } from "../../utils/origenPublico";
 import { ZONAS_POR_PAIS, cargarZonaClinica, horaEnZona, fechaEnZona } from "../../utils/zonaClinica";
 import SucursalesConfig from "../../components/SucursalesConfig";
+import Recordatorios from "../Recordatorios";
 import { cargarSucursales } from "../../utils/sucursalActiva";
 
 /** Reloj en vivo de la zona elegida, para comprobar que es la hora correcta */
@@ -31,7 +32,8 @@ function pct(value) {
 }
 
 export default function ConfigClinica() {
-  const { user } = useAuth();
+  const { user, modulos } = useAuth();
+  const tieneRecordatorios = modulos.some((m) => m.ruta === "/recordatorios");
   const navigate = useNavigate();
   const clinicaId = user?.clinica_id || import.meta.env.VITE_CLINICA_ID;
 
@@ -277,6 +279,7 @@ export default function ConfigClinica() {
     { key: "perfil_publico", label: "Perfil público",   icon: "bi-link-45deg"     },
     { key: "facturacion",   label: "Facturación",      icon: "bi-receipt-cutoff" },
     { key: "almacenamiento", label: "Almacenamiento",   icon: "bi-hdd-stack"      },
+    ...(tieneRecordatorios ? [{ key: "recordatorios", label: "Recordatorios", icon: "bi-bell" }] : []),
     ...(puedeSucursales ? [{ key: "sucursales", label: "Sucursales", icon: "bi-shop" }] : []),
   ];
 
@@ -387,7 +390,10 @@ export default function ConfigClinica() {
           </div>
         )}
 
-        <div style={{ background: "#fff", borderRadius: 12, boxShadow: "0 2px 8px rgba(0,0,0,.06)", padding: "24px" }}>
+        {/* Recordatorios trae sus propias tarjetas: va fuera de la tarjeta blanca */}
+        {tab === "recordatorios" && tieneRecordatorios && <Recordatorios embebido />}
+
+        <div style={{ background: "#fff", borderRadius: 12, boxShadow: "0 2px 8px rgba(0,0,0,.06)", padding: "24px", display: tab === "recordatorios" ? "none" : undefined }}>
           {tab === "general" && (
             <form onSubmit={guardarGeneral}>
               <div className="row g-3">

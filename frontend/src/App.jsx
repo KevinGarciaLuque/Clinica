@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import PrivateRoute from "./auth/PrivateRoute";
+import { useAuth } from "./auth/AuthContext";
 import AppLayout from "./components/AppLayout";
 
 import Login from "./pages/Login";
@@ -90,6 +91,14 @@ const ConsultaEducacion = lazy(() => import("./pages/educacion/ConsultaEducacion
 
 // Módulos adicionales
 const Recordatorios   = lazy(() => import("./pages/Recordatorios"));
+
+/** La dirección /recordatorios lleva a la pestaña dentro de Configuración (si el usuario la tiene) */
+function RecordatoriosRuta() {
+  const { modulos } = useAuth();
+  return modulos.some((m) => m.ruta === "/admin/config")
+    ? <Navigate to="/admin/config?tab=recordatorios" replace />
+    : <Recordatorios />;
+}
 const Recepcion       = lazy(() => import("./pages/Recepcion"));
 const PerfilUsuario   = lazy(() => import("./pages/PerfilUsuario"));
 const Catalogos       = lazy(() => import("./pages/Catalogos"));
@@ -234,7 +243,7 @@ export default function App() {
         {/* Módulo de recordatorios */}
         <Route path="/recordatorios" element={
           <RolRoute roles={["ADMIN","SUPER_ADMIN","MEDICO"]}>
-            <Recordatorios />
+            <RecordatoriosRuta />
           </RolRoute>
         } />
 
