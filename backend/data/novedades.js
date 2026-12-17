@@ -595,4 +595,13 @@ module.exports = [
     importante: false,
     modulos: ["hoja_analitica_nefrologia"],
   },
+  {
+    clave: "recordatorios-whatsapp-solo-mis-citas",
+    version: "1.71",
+    titulo: "Recordatorios de WhatsApp: solo mis citas",
+    descripcion: "En Citas, al abrir los recordatorios por WhatsApp, el médico ve primero solo sus citas. Con «Todas» se ven las de la clínica.",
+    icono: "bi-whatsapp",
+    audiencia: "MEDICOS",
+    importante: false,
+  },
 ];

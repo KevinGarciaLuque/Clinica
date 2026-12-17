@@ -93,7 +93,7 @@ router.get("/", auth(...ROLES), async (req, res) => {
     const [[clinica]] = await pool.query("SELECT nombre, pais FROM clinicas WHERE id = ?", [clinicaId]);
     const fs = await filtroSucursal(req, "c.sucursal_id");
     const [citas] = await pool.query(
-      `SELECT c.id, c.estado, DATE_FORMAT(c.inicio, '%Y-%m-%d %H:%i') AS inicio, c.tipo_consulta,
+      `SELECT c.id, c.medico_id, c.estado, DATE_FORMAT(c.inicio, '%Y-%m-%d %H:%i') AS inicio, c.tipo_consulta,
               p.id AS paciente_id, p.nombres, p.apellidos, p.telefono,
               u.nombres AS med_nombres, u.apellidos AS med_apellidos, u.sexo AS med_sexo, u.tipo AS med_tipo,
               e.accion AS respuesta, DATE_FORMAT(e.accion_en, '%Y-%m-%d %H:%i') AS respuesta_en,
@@ -130,13 +130,13 @@ router.get("/", auth(...ROLES), async (req, res) => {
       data.push({
         cita_id: c.id, inicio: c.inicio, hora, es_video: conVideo.has(c.id), estado: c.estado, tipo_consulta: c.tipo_consulta,
         paciente_id: c.paciente_id, paciente: `${c.nombres} ${c.apellidos}`.trim(), telefono: c.telefono || null,
-        medico, respuesta: c.estado === "CONFIRMADA" && !c.respuesta ? "CONFIRMADA" : c.respuesta || null,
+        medico, mia: Number(c.medico_id) === Number(req.user.id), respuesta: c.estado === "CONFIRMADA" && !c.respuesta ? "CONFIRMADA" : c.respuesta || null,
         respuesta_en: c.respuesta_en, enviado_en: c.enviado_en || null, veces: c.veces || 0,
         whatsapp: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null,
         mensaje,
       });
     }
-    res.json({ ok: true, fecha, dia, data });
+    res.json({ ok: true, fecha, dia, data, soy_medico: ["MEDICO", "PSICOLOGO"].includes(req.user.tipo) });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }
