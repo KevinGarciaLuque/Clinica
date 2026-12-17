@@ -605,4 +605,13 @@ module.exports = [
     importante: false,
     modulos: ["whatsapp_recordatorios"],
   },
+  {
+    clave: "cita-respuesta-paciente",
+    version: "1.72",
+    titulo: "Vea si el paciente confirmó su cita",
+    descripcion: "En Citas, al abrir una cita ahora aparece si el paciente la confirmó o canceló desde el enlace de su recordatorio.",
+    icono: "bi-check2-circle",
+    audiencia: "TODOS",
+    importante: false,
+  },
 ];
