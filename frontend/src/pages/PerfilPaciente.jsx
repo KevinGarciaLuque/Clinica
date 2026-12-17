@@ -36,6 +36,8 @@ import { listarEstetica } from "../utils/esteticaDatos";
 import TarjetaDiabetes from "../components/TarjetaDiabetes";
 import EsteticaPaciente from "../components/EsteticaPaciente";
 import MedicosPaciente from "../components/MedicosPaciente";
+import NotaEvolucionModal from "../components/NotaEvolucionModal";
+import { imprimirHojaEvolucion } from "../utils/hojaEvolucion";
 import { htmlEstetica, htmlDerma } from "../utils/impresionConsulta";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000");
@@ -221,6 +223,21 @@ export default function PerfilPaciente() {
   // CARGA INICIAL
   // ══════════════════════════════════════════════════════════
   useEffect(() => { cargarTodo(); }, [id]);
+
+  // Hoja de evolución (notas de seguimiento unidas a una consulta)
+  const [notasEvol, setNotasEvol] = useState([]);
+  const [modalNota, setModalNota] = useState(null); // { historiaId, nota }
+  const puedeNotas = ["MEDICO", "PSICOLOGO", "ADMIN", "SUPER_ADMIN"].includes(user?.tipo);
+  const cargarNotasEvol = useCallback(() => {
+    api.get("/notas-evolucion", { params: { paciente_id: id } })
+      .then((r) => setNotasEvol(r.data.data || [])).catch(() => setNotasEvol([]));
+  }, [id]);
+  useEffect(() => { cargarNotasEvol(); }, [cargarNotasEvol]);
+  const eliminarNotaEvol = async (n) => {
+    if (!window.confirm("¿Eliminar esta nota de evolución?")) return;
+    try { await api.delete(`/notas-evolucion/${n.id}`); cargarNotasEvol(); }
+    catch (e) { showFeedback({ type: "error", title: "No se pudo eliminar", message: e?.response?.data?.msg || "Intente de nuevo" }); }
+  };
   useEffect(() => { cargarEsteticaResumen(); }, [id]);
 
   // Limpiar estado de edición al cambiar de pestaña
@@ -1042,7 +1059,7 @@ export default function PerfilPaciente() {
           </div>
 
           {/* Botón Nueva Consulta */}
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2 flex-wrap">
             {tieneModulo("exportar_pacientes") && (
               <>
                 <a
@@ -1073,6 +1090,17 @@ export default function PerfilPaciente() {
               <i className="bi bi-bell me-1" />
               Recordatorio
             </button>
+            {puedeNotas && tieneModulo("consulta") && (
+              <button
+                className="btn btn-sm"
+                style={{ background: "#0d9488", color: "#fff", fontWeight: 600, border: "none", borderRadius: 8, padding: "7px 14px" }}
+                onClick={() => setModalNota({ historiaId: historias[0]?.id || null, nota: null })}
+                title="Seguimiento: escribir cómo evoluciona el paciente, sin abrir una consulta nueva"
+              >
+                <i className="bi bi-journal-plus me-1" />
+                Nota de evolución
+              </button>
+            )}
             <button
               className="btn btn-sm"
               style={{ background: "#22c55e", color: "#fff", fontWeight: 600, border: "none", borderRadius: 8, padding: "7px 16px" }}
@@ -1164,6 +1192,22 @@ export default function PerfilPaciente() {
 
       {/* «Cada médico sus pacientes»: responsable y compartir (solo si la clínica lo usa) */}
       <MedicosPaciente pacienteId={id} />
+
+      {modalNota && (
+        <NotaEvolucionModal
+          pacienteId={id}
+          historias={historias}
+          historiaId={modalNota.historiaId}
+          nota={modalNota.nota}
+          onClose={() => setModalNota(null)}
+          onGuardada={(_n, editada) => {
+            setModalNota(null);
+            cargarNotasEvol();
+            setTab("historial"); setSubTabHistorial("consultas");
+            showFeedback({ type: "success", title: editada ? "Nota actualizada" : "Nota de evolución guardada", message: "Quedó en el historial, debajo de la consulta." });
+          }}
+        />
+      )}
 
       {/* ─────────────────────────────────────────────────────── */}
       {/* TAB 1: DATOS GENERALES */}
@@ -1743,6 +1787,11 @@ export default function PerfilPaciente() {
               onImprimir={imprimirConsultaPP}
               onImprimirEco={(h) => navigate(`/consulta-medica?historia_id=${h.id}&print_eco=1`)}
               onPdfReceta={printRxPP}
+              notas={notasEvol}
+              onNuevaNota={puedeNotas ? (h) => setModalNota({ historiaId: h.id, nota: null }) : undefined}
+              onEditarNota={puedeNotas ? (n) => setModalNota({ historiaId: n.historia_id, nota: n }) : undefined}
+              onEliminarNota={puedeNotas ? eliminarNotaEvol : undefined}
+              onImprimirNotas={(h, lista) => imprimirHojaEvolucion({ paciente, consulta: h, notas: lista })}
               tiposDoc={TIPOS_DOC}
               enlaceDocumento={(doc) => `${API_BASE}/api/pacientes/${id}/documentos/${doc.id}/view?auth_token=${localStorage.getItem("token") || ""}`}
               vacio={

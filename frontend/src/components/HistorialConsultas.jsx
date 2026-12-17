@@ -5,6 +5,7 @@ import { VITALS_FIELDS } from "../pages/ConsultaMedica/helpers";
 import TarjetaHistorial from "./TarjetaHistorial";
 import { nombreZona, FASES_CONTROL } from "../utils/esteticaCatalogos";
 import { DERMA_CAMPOS, valorDerma, leerJson, tieneDerma } from "../utils/impresionConsulta";
+import { textoSignos } from "../utils/hojaEvolucion";
 
 /**
  * Historial de consultas del paciente con el mismo diseño del Historial de Nutrición:
@@ -174,11 +175,49 @@ function DetalleEducacion({ x }) {
   );
 }
 
+function NotaItem({ n, onEditar, onEliminar, nombre }) {
+  const f = dayjs(n.fecha);
+  const sig = textoSignos(n.signos);
+  return (
+    <div className="hc-nota">
+      <div className="d-flex align-items-center gap-2 flex-wrap">
+        <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#0f766e", background: "#ccfbf1", borderRadius: 999, padding: "1px 9px" }}>
+          <i className="bi bi-journal-medical me-1" />EVOLUCIÓN
+        </span>
+        <b style={{ fontSize: "0.85rem", color: "#0f172a" }}>{f.format("DD/MM/YYYY")}</b>
+        <span style={{ fontSize: "0.78rem", color: "#64748b" }}>{f.format("h:mm A")}</span>
+        <span className="ms-auto d-flex gap-1">
+          {onEditar && <button type="button" className="hc-nota-btn" onClick={() => onEditar(n)} aria-label="Editar nota"><i className="bi bi-pencil" /></button>}
+          {onEliminar && <button type="button" className="hc-nota-btn" onClick={() => onEliminar(n)} aria-label="Eliminar nota"><i className="bi bi-trash" /></button>}
+        </span>
+      </div>
+      {sig.length > 0 && <div style={{ fontSize: "0.78rem", color: "#475569", marginTop: 4 }}>{sig.join(" · ")}</div>}
+      <div style={{ fontSize: "0.86rem", color: "#1e293b", whiteSpace: "pre-wrap", marginTop: 4, lineHeight: 1.5 }}>{n.evolucion}</div>
+      {n.indicaciones && (
+        <div style={{ fontSize: "0.83rem", color: "#334155", whiteSpace: "pre-wrap", marginTop: 6 }}>
+          <b>Indicaciones:</b> {n.indicaciones}
+        </div>
+      )}
+      <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginTop: 4 }}>
+        {nombre ? nombre(n) : (n.med_nombre_display || `${n.med_nombres || ""} ${n.med_apellidos || ""}`.trim())}
+      </div>
+    </div>
+  );
+}
+
 export default function HistorialConsultas({
   historias, docsPorHistoria = {}, detalle = {}, onCargarDetalle, nombreMedico, especialidadDe,
   onAbrir, onEditar, onImprimir, onImprimirEco, onPdfReceta, enlaceDocumento, tiposDoc = [], vacio,
   diabetesPacienteId = null, educacionPacienteId = null,
+  notas = [], onNuevaNota, onEditarNota, onEliminarNota, onImprimirNotas,
 }) {
+  // Hoja de evolución: notas de seguimiento agrupadas por consulta
+  const notasPorHistoria = useMemo(() => {
+    const m = {};
+    notas.forEach((n) => { const k = n.historia_id || "sueltas"; (m[k] = m[k] || []).push(n); });
+    Object.values(m).forEach((l) => l.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))));
+    return m;
+  }, [notas]);
   // Seguimientos de diabetes y sesiones educativas: se muestran en la consulta del mismo día
   const [diaDm, setDiaDm] = useState({});
   useEffect(() => {
@@ -248,13 +287,19 @@ export default function HistorialConsultas({
         .hc-editar { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
         .hc-imprimir { background: #f8fafc; color: #334155; border-color: #e2e8f0; }
         .hc-eco { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+        .hc-evol { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; }
+        .hc-nota { position: relative; margin: 8px 0 0 18px; background: #fff; border: 1px solid #ccfbf1; border-left: 4px solid #14b8a6; border-radius: 10px; padding: 10px 14px; }
+        .hc-nota::before { content: ""; position: absolute; left: -19px; top: -9px; width: 14px; height: 26px; border-left: 2px solid #99f6e4; border-bottom: 2px solid #99f6e4; border-bottom-left-radius: 8px; }
+        .hc-nota-btn { background: none; border: none; color: #64748b; padding: 2px 6px; border-radius: 6px; font-size: .8rem; }
+        .hc-nota-btn:hover { background: #f1f5f9; color: #0f766e; }
         .hc-flecha { background: none; border: none; color: #64748b; padding: 12px 16px 12px 8px; align-self: stretch; cursor: pointer; }
         .hc-flecha:hover { color: #4338ca; }
         @media (max-width: 767px) {
           .hc-fila { flex-wrap: wrap; }
           .hc-fila .hc-cab { flex: 1 1 0; }
-          .hc-acciones { order: 3; width: 100%; padding: 0 12px 12px; }
+          .hc-acciones { order: 3; width: 100%; padding: 0 12px 12px; flex-wrap: wrap; }
           .hc-accion { flex: 1 1 0; justify-content: center; padding: 7px 8px; }
+          .hc-acciones:has(.hc-accion:nth-child(4)) .hc-accion { flex: 1 1 40%; }
         }
       `}</style>
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -276,6 +321,21 @@ export default function HistorialConsultas({
           </button>
         </div>
       </div>
+
+      {(notasPorHistoria.sueltas || []).length > 0 && (
+        <div className="mb-3 p-2 rounded-3" style={{ background: "#f0fdfa", border: "1px solid #ccfbf1" }}>
+          <div className="d-flex align-items-center gap-2 px-1">
+            <i className="bi bi-journal-medical text-success" />
+            <b style={{ fontSize: "0.86rem", color: "#0f766e" }}>Notas de evolución sin consulta</b>
+            {onImprimirNotas && (
+              <button type="button" className="hc-nota-btn ms-auto" onClick={() => onImprimirNotas(null, notasPorHistoria.sueltas)}>
+                <i className="bi bi-printer me-1" />Imprimir hoja
+              </button>
+            )}
+          </div>
+          {notasPorHistoria.sueltas.map((n) => <NotaItem key={n.id} n={n} onEditar={onEditarNota} onEliminar={onEliminarNota} nombre={nombreMedico} />)}
+        </div>
+      )}
 
       <div style={{ position: "relative", paddingLeft: 22 }}>
         <div style={{ position: "absolute", left: 6, top: 8, bottom: 8, width: 2, background: "#e0e7ff" }} />
@@ -315,6 +375,11 @@ export default function HistorialConsultas({
                       <div className="d-flex flex-wrap gap-1 align-items-center">
                         <span className={`badge ${firmada ? "bg-success" : "bg-warning text-dark"}`} style={{ fontSize: "0.66rem" }}>{firmada ? "FIRMADA" : "BORRADOR"}</span>
                         {h.firma_digital_url && <span className="badge" style={{ background: "#1a2744", fontSize: "0.62rem" }}>✍ FIRMA DIGITAL</span>}
+                        {(notasPorHistoria[h.id] || []).length > 0 && (
+                          <span style={{ fontSize: "0.72rem", fontWeight: 700, borderRadius: 999, padding: "1px 9px", background: "#ccfbf1", color: "#0f766e" }}>
+                            <i className="bi bi-journal-medical me-1" />Evolución ({notasPorHistoria[h.id].length})
+                          </span>
+                        )}
                         {secc.map((s) => (
                           <span key={s} style={{ fontSize: "0.72rem", fontWeight: 700, borderRadius: 999, padding: "1px 9px", background: `${SECCIONES[s].color}1f`, color: SECCIONES[s].color }}>
                             {SECCIONES[s].nombre}{s === "recetas" && Number(h.n_recetas) > 1 ? ` (${h.n_recetas})` : ""}{s === "estetica" && VISITA_ESTETICA[h.estetica_tipo] ? ` · ${VISITA_ESTETICA[h.estetica_tipo]}` : ""}
@@ -342,6 +407,11 @@ export default function HistorialConsultas({
                     <button type="button" className="hc-accion hc-imprimir" onClick={() => onImprimir(h)} title="Imprimir">
                       <i className="bi bi-printer" /><span>Imprimir</span>
                     </button>
+                    {onNuevaNota && (
+                      <button type="button" className="hc-accion hc-evol" onClick={() => onNuevaNota(h)} title="Agregar nota de evolución (seguimiento)">
+                        <i className="bi bi-journal-plus" /><span>Evolución</span>
+                      </button>
+                    )}
                     {Number(h.tiene_eco) === 1 && (
                       <button type="button" className="hc-accion hc-eco" onClick={() => onImprimirEco(h)} title="Imprimir ecocardiograma">
                         <i className="bi bi-heart-pulse" /><span>Eco</span>
@@ -446,6 +516,18 @@ export default function HistorialConsultas({
                   </div>
                 </div>
               </div>
+              {(notasPorHistoria[h.id] || []).length > 0 && (
+                <div>
+                  {notasPorHistoria[h.id].map((n) => <NotaItem key={n.id} n={n} onEditar={onEditarNota} onEliminar={onEliminarNota} nombre={nombreMedico} />)}
+                  {onImprimirNotas && (
+                    <div style={{ marginLeft: 18, marginTop: 4 }}>
+                      <button type="button" className="hc-nota-btn" onClick={() => onImprimirNotas(h, notasPorHistoria[h.id])}>
+                        <i className="bi bi-printer me-1" />Imprimir hoja de evolución
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

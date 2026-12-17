@@ -222,6 +222,7 @@ app.use("/api/controles",      require("./routes/controles"));
 app.use("/api/novedades",      require("./routes/novedades"));
 app.use("/api/antes-de-entrar", require("./routes/antesDeEntrar"));
 app.use("/api/evolucion",       require("./routes/evolucion"));
+app.use("/api/notas-evolucion", require("./routes/notasEvolucion"));
 app.use("/api/documentos-word", require("./routes/documentosWord"));
 
 // ===== 404 =====

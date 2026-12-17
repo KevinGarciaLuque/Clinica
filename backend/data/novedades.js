@@ -547,4 +547,14 @@ module.exports = [
     audiencia: "ADMIN",
     importante: false,
   },
+  {
+    clave: "hoja-de-evolucion",
+    version: "1.66",
+    titulo: "Hoja de evolución para los seguimientos",
+    descripcion: "Cuando el paciente vuelve solo para ver cómo sigue, ya no necesita abrir una consulta nueva: use «Nota de evolución» en el perfil del paciente (o el botón «Evolución» en cada consulta del historial), ponga la fecha y describa cómo evoluciona. La nota queda debajo de la consulta original y se puede imprimir como hoja de evolución.",
+    icono: "bi-journal-medical",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["consulta"],
+  },
 ];
