@@ -24,7 +24,7 @@ import ModalConsultaSinCita from "./ModalConsultaSinCita";
 import SoapTab from "./SoapTab";
 import PrescripcionTab from "./PrescripcionTab";
 import EstudiosTab from "./EstudiosTab";
-import AntecedentesTab from "./AntecedentesTab";
+import AntecedentesClinico from "../../components/AntecedentesClinico";
 import DermaTab from "./DermaTab";
 import DocumentosTab from "./DocumentosTab";
 import InsumosConsulta from "../../components/inventario/InsumosConsulta";
@@ -405,10 +405,29 @@ export default function Consulta() {
   const claveBorr = pidBorr && user?.id ? `consulta_borrador:${user.id}:${pidBorr}:${citaEf || "sc"}` : null;
   const borrClaveRestaurada = useRef(null);
   const [borrListo, setBorrListo] = useState(false);
+
+  // ── signos tomados hoy en pre-clínica: llenan solo lo que esté vacío ──
+  const pacienteSignos = paciente?.id || pacId;
+  const admiteSignos = !firmada && (!historia?.creado_en || dayjs(historia.creado_en).isSame(dayjs(), "day"));
+  useEffect(() => {
+    if (!borrListo || !pacienteSignos || !admiteSignos) return undefined;
+    let vivo = true;
+    api.get(`/signos-vitales/paciente/${pacienteSignos}`)
+      .then((r) => {
+        const hoy = r.data.data?.hoy;
+        if (!vivo) return;
+        setPreclinica(hoy ? { ...hoy, pacienteId: pacienteSignos } : null);
+        if (!hoy) return;
+        setVitals((v) => ({ ...hoy.datos, ...Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }));
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [borrListo, pacienteSignos, admiteSignos]);
   const [borrRecuperado, setBorrRecuperado] = useState(false);
   const hayPendiente = useRef(false);          // la copia local tenía cambios que el servidor no tiene
   const firmaGuardada = useRef(undefined);     // contenido que ya está en el sistema
   const [autoEstado, setAutoEstado] = useState(null); // { ok, hora }
+  const [preclinica, setPreclinica] = useState(null); // signos tomados hoy antes de la consulta
 
   // Lo que se manda al sistema (historia SOAP, signos, dermatología y eco)
   const contenido = {
@@ -426,7 +445,7 @@ export default function Consulta() {
   const firmaContenido = JSON.stringify([contenido, nutriEscrita ? datosNutri : null, palTocada.current ? datosPal : null]);
   const hayTexto = !!(soap.subjetivo || soap.examen_fisico || soap.plan || soap.diagnostico_cie || soap.diagnostico_desc
     || (soap.diagnosticos_secundarios || []).some((d) => d?.cie || d?.descripcion)
-    || Object.entries(vitals).some(([k, v]) => k !== "imc" && k !== "sc" && v) // imc y sc se recalculan solos
+    || Object.entries(vitals).some(([k, v]) => k !== "imc" && k !== "sc" && v && preclinica?.datos[k] !== v) // imc y sc se recalculan solos; los de pre-clínica no crean un borrador solos
     || Object.keys(datosDerma).length || Object.keys(datosEco).length);
 
   useEffect(() => {
@@ -977,6 +996,7 @@ export default function Consulta() {
               vitals={vitals} setVitals={setVitals}
               firmada={soloLectura}
               paciente={paciente}
+              preclinica={admiteSignos && String(preclinica?.pacienteId) === String(pacienteSignos) ? preclinica : null}
               registrarCurva={registrarCurva}
               setRegistrarCurva={setRegistrarCurva}
               paliativos={esPaliativos}
@@ -1012,8 +1032,11 @@ export default function Consulta() {
 
           {/* ── Antecedentes ── */}
           {visitada("antecedentes") && (
-            <div style={ocultoSi("antecedentes")}><AntecedentesTab
+            <div style={ocultoSi("antecedentes")}><AntecedentesClinico
+              key={paciente?.id || pacId}
               pacienteId={paciente?.id || pacId}
+              sexo={paciente?.sexo}
+              fechaNacimiento={paciente?.fecha_nacimiento}
               firmada={soloLectura}
             /></div>
           )}

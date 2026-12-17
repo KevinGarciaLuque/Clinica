@@ -1,5 +1,6 @@
 const router = require("express").Router();
 const pool   = require("../db");
+const { MODULOS_PAGO, modulosPago, activo } = require("../utils/modulosPago");
 const auth   = require("../middlewares/auth");
 const { areasDeClinica, guardarAreas, ocultosParaUsuario } = require("../utils/areasClinica");
 const argon2 = require("argon2");
@@ -153,6 +154,7 @@ async function aplicarPresetModulosClinica(clinicaId, tipoId, esPediatrica) {
   if (esNefro) nefro.forEach((k) => enabled.add(k));
 
   for (const m of mods) {
+    if (MODULOS_PAGO.includes(m.clave)) continue; // se activan a mano; el preset no los toca
     await pool.query(
       `INSERT INTO clinica_modulos (clinica_id, modulo_id, habilitado)
        VALUES (?, ?, ?)
@@ -294,6 +296,13 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
       return merged;
     };
 
+    // Módulos de pago: solo si el SUPER_ADMIN los activó
+    const agregarPago = async (lista) => {
+      const pagados = (await modulosPago(req.user.clinica_id, req.user.id)).filter(activo)
+        .map(({ clave, nombre, icono, ruta, orden }) => ({ clave, nombre, icono, ruta, orden }));
+      return [...lista.filter((m) => !MODULOS_PAGO.includes(m.clave)), ...pagados];
+    };
+
     // Módulos agregados a esta clínica aunque su tipo no los traiga (clinica_modulos.extra = 1)
     const [extras] = await pool.query(
       `SELECT ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden
@@ -315,7 +324,7 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
          ORDER BY orden`,
         ["dashboard","pacientes","citas","consulta","historia_clinica","chat_ia","estudios"]
       );
-      return res.json({ ok: true, data: await agregarAdminSiRol(await agregarCurvaSiPed(base)) });
+      return res.json({ ok: true, data: await agregarPago(await agregarAdminSiRol(await agregarCurvaSiPed(base))) });
     }
 
     const baseRows = await agregarAdminSiRol(await agregarCurvaSiPed(rows));
@@ -366,7 +375,7 @@ router.get("/modulos", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOGO","RECEPCIO
       ? efectivos.filter((m) => m.clave !== "finanzas")
       : efectivos;
 
-    res.json({ ok: true, data: conFinanzas });
+    res.json({ ok: true, data: await agregarPago(conFinanzas) });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }
@@ -380,7 +389,7 @@ router.get("/tiene-recepcionista", auth("SUPER_ADMIN","ADMIN","MEDICO","PSICOLOG
     const clinicaId = req.user.super ? req.tenant?.clinica_id : req.user.clinica_id;
     if (!clinicaId) return res.json({ ok: true, data: false });
     const [[row]] = await pool.query(
-      "SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1",
+      "SELECT COUNT(*) AS total FROM usuarios WHERE clinica_id=? AND tipo='RECEPCIONISTA' AND activo=1 AND COALESCE(acceso_limitado,0)=0",
       [clinicaId]
     );
     res.json({ ok: true, data: row.total > 0 });
@@ -476,6 +485,9 @@ router.get("/:id/modulos-permisos", auth("SUPER_ADMIN"), async (req, res) => {
     for (const x of extrasCli) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
     modulos.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
 
+    // Los de pago se muestran siempre (apagados si nunca se activaron)
+    for (const x of await modulosPago(clinicaId)) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
+
     const [usuarios] = await pool.query(
       `
       SELECT u.id, u.nombres, u.apellidos, u.tipo, u.email
@@ -570,6 +582,8 @@ router.get("/:id/modulos-permisos/usuario/:usuarioId", auth("SUPER_ADMIN"), asyn
       );
       if (curva) rows.push(curva);
     }
+
+    for (const x of await modulosPago(clinicaId, usuarioId)) if (!rows.some((m) => m.clave === x.clave)) rows.push(x);
 
     res.json({ ok: true, data: { usuario, modulos: rows } });
   } catch (e) {

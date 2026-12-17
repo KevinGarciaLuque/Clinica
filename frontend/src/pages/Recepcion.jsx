@@ -3,6 +3,7 @@ import dayjs from "dayjs";
 import { hoyClinica } from "../utils/zonaClinica";
 import RecordatoriosWhatsapp from "../components/RecordatoriosWhatsapp";
 import api from "../api/api";
+import { useAuth } from "../auth/AuthContext";
 import { tituloMedicoActivo, prefijoDr } from "../utils/medico";
 
 const TABS = [
@@ -184,6 +185,7 @@ function FilaCita({ cita, envios, admitiendo, onAdmitir, aceptando, onAceptar })
 }
 
 export default function Recepcion() {
+  const { modulos } = useAuth();
   const [tab, setTab] = useState("citas");
   const [showWhatsapp, setShowWhatsapp] = useState(false);
   const [citasHoy, setCitasHoy]     = useState([]);
@@ -289,10 +291,12 @@ export default function Recepcion() {
           <h5 style={{ margin: 0, fontWeight: 700 }}>Recepción</h5>
           <span style={{ fontSize: 13, color: "#64748b" }}>Admisión de pacientes, recetas y estudios enviados desde consulta</span>
         </div>
-        <button type="button" className="btn btn-success btn-sm ms-auto fw-semibold" onClick={() => setShowWhatsapp(true)}
-          title="Enviar recordatorios de citas por WhatsApp">
-          <i className="bi bi-whatsapp me-1" />Recordatorios
-        </button>
+        {modulos.some((m) => m.clave === "whatsapp_recordatorios") && (
+          <button type="button" className="btn btn-success btn-sm ms-auto fw-semibold" onClick={() => setShowWhatsapp(true)}
+            title="Enviar recordatorios de citas por WhatsApp">
+            <i className="bi bi-whatsapp me-1" />Recordatorios
+          </button>
+        )}
       </div>
       {showWhatsapp && <RecordatoriosWhatsapp onCerrar={() => setShowWhatsapp(false)} />}
 

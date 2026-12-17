@@ -12,7 +12,7 @@ const TABS_CONFIG = [
   { id: "historial",       icon: "bi-bar-chart-fill",  label: "Historial" },
 ];
 
-const Recordatorios = () => {
+const Recordatorios = ({ embebido = false }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("config-email");
   const [loading, setLoading] = useState(false);
@@ -307,10 +307,10 @@ const Recordatorios = () => {
   // ═════════════════════════════════════════════════════════════
 
   return (
-    <div style={{ background: "#f0f2f5", minHeight: "100vh", margin: "-1.5rem", width: "calc(100% + 3rem)" }}>
+    <div style={embebido ? undefined : { background: "#f0f2f5", minHeight: "100vh", margin: "-1.5rem", width: "calc(100% + 3rem)" }}>
 
-      {/* ═══ HEADER ═══ */}
-      <div style={{
+      {/* ═══ HEADER (dentro de Configuración ya está el de la página) ═══ */}
+      {!embebido && <div style={{
         background: "linear-gradient(135deg, #1a2744 0%, #243b72 100%)",
         padding: "16px 24px",
         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -342,9 +342,16 @@ const Recordatorios = () => {
           }}>
           <i className="bi bi-arrow-clockwise"></i> Actualizar
         </button>
-      </div>
+      </div>}
 
-      <div style={{ padding: "20px 24px" }}>
+      <div style={{ padding: embebido ? 0 : "20px 24px" }}>
+        {embebido && (
+          <div className="d-flex justify-content-end mb-2">
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={cargarDatos} disabled={loading}>
+              <i className="bi bi-arrow-clockwise me-1"></i>Actualizar
+            </button>
+          </div>
+        )}
 
         {/* ═══ ALERTA ═══ */}
         {mensaje.texto && (

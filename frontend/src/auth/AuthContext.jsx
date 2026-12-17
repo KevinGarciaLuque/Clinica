@@ -91,6 +91,12 @@ export function AuthProvider({ children }) {
       cargarModulos();
       cargarTieneRecepcionista();
       cargarPreferenciasClinica();
+      // El administrador puede cambiar el acceso de recepción con la sesión abierta
+      if (user.tipo === "RECEPCIONISTA") {
+        api.get("/auth/me")
+          .then((r) => updateUser({ acceso_limitado: !!r.data.data?.acceso_limitado }))
+          .catch(() => {});
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

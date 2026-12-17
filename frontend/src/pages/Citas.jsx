@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Calendar, dayjsLocalizer, Views } from "react-big-calendar";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 import withDragAndDrop from "react-big-calendar/lib/addons/dragAndDrop";
 import dayjs from "dayjs";
 import { hoyClinica } from "../utils/zonaClinica";
@@ -632,6 +633,13 @@ export default function Citas() {
     navigate(`/pacientes/${pacienteId}/perfil?tab=historial`);
   };
 
+  // Refleja en el calendario un cambio hecho por el paciente desde su enlace
+  const sincronizarEstado = useCallback((id, estado) => {
+    const aplicar = (e) => (e && e.id === id ? { ...e, resource: { ...e.resource, estado } } : e);
+    setEvents((prev) => prev.map(aplicar));
+    setSelEvent(aplicar);
+  }, []);
+
   const cambiarEstado = (estado) => {
     api.patch(`/citas/${selEvent.id}/estado`, { estado })
       .then(() => {
@@ -957,17 +965,19 @@ export default function Citas() {
             url={`${origenPublico()}/registro?clinica_id=${user?.clinica_id || ""}&modo=cita`}
             mensaje="Agenda tu cita en línea. Si ya eres paciente, solo necesitas tu DNI:"
           />
-          <button
-            type="button"
-            onClick={() => setShowWhatsapp(true)}
-            title="Enviar recordatorios de citas por WhatsApp"
-            style={{
-              background: "#16a34a", border: "none", borderRadius: 8, color: "#fff",
-              padding: "7px 14px", fontSize: "0.83rem", cursor: "pointer",
-              fontWeight: 600, display: "flex", alignItems: "center", gap: 6,
-            }}>
-            <i className="bi bi-whatsapp"></i> Recordatorios
-          </button>
+          {modulos.some((m) => m.clave === "whatsapp_recordatorios") && (
+            <button
+              type="button"
+              onClick={() => setShowWhatsapp(true)}
+              title="Enviar recordatorios de citas por WhatsApp"
+              style={{
+                background: "#16a34a", border: "none", borderRadius: 8, color: "#fff",
+                padding: "7px 14px", fontSize: "0.83rem", cursor: "pointer",
+                fontWeight: 600, display: "flex", alignItems: "center", gap: 6,
+              }}>
+              <i className="bi bi-whatsapp"></i> Recordatorios
+            </button>
+          )}
           <button
             onClick={() => { setSlotInfo(null); setShowNew(true); }}
             style={{
@@ -1160,13 +1170,14 @@ export default function Citas() {
       {showDet && selEvent && (
         <ModalDetalle
           event={selEvent}
+          onSincronizar={sincronizarEstado}
           onClose={() => setShowDet(false)}
           onEstado={cambiarEstado}
           onCancelar={cancelarCita}
           onMostrarConfirmDelete={() => setShowConfirmDelete(true)}
           onEditar={() => { setShowDet(false); setShowEdit(true); }}
           onRecordatorio={abrirRecordatorio}
-          onVerHistoria={verHistoriaClinica}
+          onVerHistoria={esLimitado(user) ? null : verHistoriaClinica}
           onControl={() => { setShowDet(false); setShowControl(true); }}
         />
       )}
@@ -1895,7 +1906,7 @@ function ModalNuevaCita({ slotInfo, medicos, tipoClinica, tiposCita = [], onClos
 }
 
 // ─── Modal Detalle Cita ───────────────────────────────────────────────────────
-function ModalDetalle({ event, onClose, onEstado, onCancelar, onMostrarConfirmDelete, onEditar, onRecordatorio, onVerHistoria, onControl }) {
+function ModalDetalle({ event, onSincronizar, onClose, onEstado, onCancelar, onMostrarConfirmDelete, onEditar, onRecordatorio, onVerHistoria, onControl }) {
   const c = event.resource;
   const color = ESTADO_COLOR[c.estado] || { bg: "#6c757d", fg: "#fff" };
   const ACCIONES = {
@@ -1910,6 +1921,43 @@ function ModalDetalle({ event, onClose, onEstado, onCancelar, onMostrarConfirmDe
   const acciones = ACCIONES[c.estado] || [];
   const [fotoOpen, setFotoOpen] = useState(false);
   const foto = fotoUrl(c.paciente_foto_perfil);
+
+  // Respuesta del paciente al recordatorio y enlace de envío por WhatsApp.
+  // Se vuelve a consultar al regresar a la pestaña (después de enviar en WhatsApp).
+  const [rec, setRec] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    const cargar = () => {
+      if (document.visibilityState !== "visible") return;
+      api.get(`/recordatorios-whatsapp/cita/${event.id}`)
+        .then((r) => {
+          if (!vivo) return;
+          const d = r.data.data;
+          setRec({ ...d, citaId: event.id });
+          // El paciente pudo confirmar o cancelar después de cargar el calendario
+          if (d.respuesta && d.estado !== c.estado) onSincronizar(event.id, d.estado);
+        })
+        .catch(() => {});
+    };
+    cargar();
+    document.addEventListener("visibilitychange", cargar);
+    return () => { vivo = false; document.removeEventListener("visibilitychange", cargar); };
+  }, [event.id, c.estado, onSincronizar]);
+  const info = rec?.citaId === event.id ? rec : null;
+  const cuando = (ts) => (ts ? dayjs(ts * 1000).format("DD/MM [a las] h:mm A") : "");
+  const porWhatsapp = !!info?.puede_enviar && ["PENDIENTE", "CONFIRMADA", "PENDIENTE_APROBACION"].includes(c.estado);
+  const enviarWhatsapp = () => {
+    window.open(info.whatsapp, "_blank", "noopener");
+    setRec((r) => ({ ...r, enviado_ts: Math.floor(Date.now() / 1000) }));
+    api.post(`/recordatorios-whatsapp/${event.id}/enviado`).catch(() => {});
+  };
+  const aviso = info?.respuesta === "CONFIRMADA"
+    ? { icono: "bi-check-circle-fill", bg: "#dcfce7", fg: "#166534", texto: "El paciente confirmó la cita", ts: info.respuesta_ts }
+    : info?.respuesta === "CANCELADA"
+      ? { icono: "bi-x-circle-fill", bg: "#fee2e2", fg: "#991b1b", texto: "El paciente canceló la cita", ts: info.respuesta_ts }
+      : info?.enviado_ts
+        ? { icono: "bi-hourglass-split", bg: "#f1f5f9", fg: "#475569", texto: "Recordatorio enviado, sin respuesta todavía", ts: info.enviado_ts }
+        : null;
 
   return createPortal(
     <div style={{
@@ -2150,6 +2198,15 @@ function ModalDetalle({ event, onClose, onEstado, onCancelar, onMostrarConfirmDe
 
         {/* Body */}
         <div className="dcm-body">
+          {aviso && (
+            <div role="status" style={{ background: aviso.bg, color: aviso.fg, borderRadius: 11, padding: "10px 14px", marginBottom: 14, display: "flex", gap: 10, alignItems: "center" }}>
+              <i className={`bi ${aviso.icono}`} style={{ fontSize: 18 }}></i>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{aviso.texto}</div>
+                {aviso.ts && <div style={{ fontSize: 11 }}>{cuando(aviso.ts)}</div>}
+              </div>
+            </div>
+          )}
           {/* Info rápida del paciente — sin repetir el nombre */}
           <div className="dcm-patient-card">
             <div className="dcm-patient-chips" style={{ margin: 0 }}>
@@ -2253,12 +2310,26 @@ function ModalDetalle({ event, onClose, onEstado, onCancelar, onMostrarConfirmDe
 
           {/* Acciones principales — derecha en desktop, grid en móvil */}
           <div className="dcm-footer-right">
-            <button className="dcm-btn dcm-ghost" onClick={onRecordatorio}>
-              <i className="bi bi-bell"></i> Recordatorio
-            </button>
-            <button className="dcm-btn dcm-ghost" onClick={onVerHistoria}>
-              <i className="bi bi-journal-medical"></i> Historia
-            </button>
+            {porWhatsapp ? (
+              <>
+                <button className="dcm-btn" style={{ background: "#16a34a", color: "#fff" }} onClick={enviarWhatsapp}
+                  disabled={!info.whatsapp} title={info.sin_telefono ? "El paciente no tiene teléfono registrado" : "Abrir WhatsApp con el mensaje listo"}>
+                  <i className="bi bi-whatsapp"></i> {info.sin_telefono ? "Sin teléfono" : info.enviado_ts ? "Reenviar" : "Recordatorio"}
+                </button>
+                <button className="dcm-btn dcm-ghost" onClick={onRecordatorio} title="Enviar recordatorio por correo u otro canal">
+                  <i className="bi bi-envelope"></i> Correo
+                </button>
+              </>
+            ) : (
+              <button className="dcm-btn dcm-ghost" onClick={onRecordatorio}>
+                <i className="bi bi-bell"></i> Recordatorio
+              </button>
+            )}
+            {onVerHistoria && (
+              <button className="dcm-btn dcm-ghost" onClick={onVerHistoria}>
+                <i className="bi bi-journal-medical"></i> Historia
+              </button>
+            )}
             {c.estado !== "CANCELADA" && onControl && (
               <button className="dcm-btn dcm-ghost" onClick={onControl}>
                 <i className="bi bi-arrow-repeat"></i> Control

@@ -45,7 +45,17 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
     return () => document.removeEventListener("visibilitychange", f);
   }, [cargar]);
 
-  const lista = useMemo(() => datos?.data || [], [datos]);
+  const todas = useMemo(() => datos?.data || [], [datos]);
+  // Filtro «Solo mis citas»: los médicos empiezan con él puesto; se recuerda la elección
+  const [eleccion, setEleccion] = useState(() => localStorage.getItem("wa_recordatorios_solo_mias"));
+  const hayFiltro = !!datos?.soy_medico || todas.some((c) => c.mia);
+  const soloMias = hayFiltro && (eleccion === null ? !!datos?.soy_medico : eleccion === "1");
+  const elegir = (mias) => {
+    const v = mias ? "1" : "0";
+    localStorage.setItem("wa_recordatorios_solo_mias", v);
+    setEleccion(v);
+  };
+  const lista = soloMias ? todas.filter((c) => c.mia) : todas;
   const pendientes = lista.filter((c) => c.whatsapp && !c.enviado_en && c.respuesta !== "CONFIRMADA" && c.respuesta !== "CANCELADA");
   const resumen = {
     total: lista.length,
@@ -101,6 +111,16 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
             <div className="text-center py-5"><span className="spinner-border text-success" /></div>
           ) : (
             <>
+              {hayFiltro && (
+                <div className="btn-group btn-group-sm mb-2 d-flex" role="group" aria-label="Qué citas ver">
+                  {[[true, "Solo mis citas"], [false, "Todas"]].map(([v, l]) => (
+                    <button key={l} type="button" aria-pressed={soloMias === v} onClick={() => elegir(v)}
+                      className={`btn w-50 ${soloMias === v ? "btn-success" : "btn-outline-success"}`}>
+                      {l} ({v ? todas.filter((c) => c.mia).length : todas.length})
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <div className="small text-muted">
                   <span className="fw-semibold text-dark">{datos.dia ? datos.dia[0].toUpperCase() + datos.dia.slice(1) : ""}</span> · {resumen.total} {resumen.total === 1 ? "cita" : "citas"} · {resumen.enviados} enviados · {resumen.confirmaron} confirmaron
@@ -113,7 +133,7 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
               </div>
 
               {lista.length === 0 && (
-                <div className="text-center text-muted py-5"><i className="bi bi-calendar-x fs-2 d-block mb-1" />No hay citas pendientes para este día.</div>
+                <div className="text-center text-muted py-5"><i className="bi bi-calendar-x fs-2 d-block mb-1" />{soloMias && todas.length > 0 ? "Usted no tiene citas pendientes este día." : "No hay citas pendientes para este día."}</div>
               )}
 
               <div className="d-flex flex-column gap-2">

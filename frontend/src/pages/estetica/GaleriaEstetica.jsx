@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef } from "react";
+import usePacientes from "../../hooks/usePacientes";
+import coincidePaciente from "../../utils/coincidePaciente";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../api/api";
 import { useAuth } from "../../auth/AuthContext";
@@ -28,7 +30,6 @@ const POSES = [
 
 export default function GaleriaEstetica() {
   const { user } = useAuth();
-  const [pacientes,    setPacientes]    = useState([]);
   const [pacientesConSesiones, setPacientesConSesiones] = useState([]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -42,6 +43,19 @@ export default function GaleriaEstetica() {
   const [nuevaSesion,  setNuevaSesion]  = useState({ nombre: "", fecha: new Date().toISOString().split("T")[0] });
   const [creandoSesion,setCreandoSesion]= useState(false);
   const [busqueda,     setBusqueda]     = useState("");
+  const { pacientes, buscando } = usePacientes(busqueda, [pacienteIdInicial, pacId]);
+  const preseleccionado = useRef(null);
+
+  // Si viene paciente_id en la dirección, se preselecciona
+  useEffect(() => {
+    if (!pacienteIdInicial || preseleccionado.current === pacienteIdInicial) return;
+    const p = pacientes.find(x => String(x.id) === String(pacienteIdInicial));
+    if (!p) return;
+    preseleccionado.current = pacienteIdInicial;
+    setPacId(p.id);
+    setBusqueda(`${p.nombres} ${p.apellidos}`);
+    setMostrarLista(false);
+  }, [pacienteIdInicial, pacientes]);
   const [mostrarLista, setMostrarLista] = useState(false);
   const [editando,     setEditando]     = useState(null);
   const [catalogoProcedimientos, setCatalogoProcedimientos] = useState([]);
@@ -54,19 +68,15 @@ export default function GaleriaEstetica() {
     setCargandoPacientes(true);
     try {
       // Cargar pacientes y sesiones en paralelo
-      const [resPacientes, resSesiones, resProcedimientos] = await Promise.all([
-        api.get("/pacientes"),
+      const [resSesiones, resProcedimientos] = await Promise.all([
         api.get("/galeria-estetica/sesiones"), // Sin paciente_id = todas las sesiones
         api.get("/catalogos-procedimientos").catch(() => ({ data: { data: [] } })),
       ]);
 
-      const todosPacientes = resPacientes.data.data || [];
       const todasSesiones = resSesiones.data.data || [];
 
-      console.log("Pacientes cargados:", todosPacientes.length);
       console.log("Sesiones cargadas:", todasSesiones.length);
 
-      setPacientes(todosPacientes);
       setCatalogoProcedimientos(resProcedimientos?.data?.data || []);
 
       // Agrupar sesiones por paciente
@@ -96,19 +106,9 @@ export default function GaleriaEstetica() {
       console.log("Pacientes con sesiones:", pacientesConSesiones.length);
       setPacientesConSesiones(pacientesConSesiones);
 
-      // Si viene paciente_id por querystring, preseleccionarlo automáticamente
-      if (pacienteIdInicial) {
-        const pacienteInicial = todosPacientes.find(p => String(p.id) === String(pacienteIdInicial));
-        if (pacienteInicial) {
-          setPacId(pacienteInicial.id);
-          setBusqueda(`${pacienteInicial.nombres} ${pacienteInicial.apellidos}`);
-          setMostrarLista(false);
-        }
-      }
     } catch (e) {
       console.error("Error al cargar datos iniciales:", e);
       alert("Error al cargar datos: " + (e.response?.data?.message || e.message || "Verifica que el backend esté corriendo"));
-      setPacientes([]);
       setPacientesConSesiones([]);
     } finally {
       setCargandoPacientes(false);
@@ -178,10 +178,7 @@ export default function GaleriaEstetica() {
   const pacSeleccionado = pacientes.find(p => String(p.id) === String(pacId));
 
   // Filtrar pacientes por búsqueda
-  const pacientesFiltrados = pacientes.filter(p => {
-    const textoCompleto = `${p.nombres} ${p.apellidos} ${p.dni || ""}`.toLowerCase();
-    return textoCompleto.includes(busqueda.toLowerCase());
-  });
+  const pacientesFiltrados = pacientes.filter(p => coincidePaciente(p, busqueda));
 
   const seleccionarPaciente = (paciente) => {
     setPacId(paciente.id);
@@ -364,7 +361,7 @@ export default function GaleriaEstetica() {
               }}>
                 <i className="bi bi-search" style={{ fontSize: 24, color: C.muted, marginBottom: 8, display: "block" }} />
                 <div style={{ color: C.muted, fontSize: 13 }}>
-                  No se encontraron pacientes con "{busqueda}"
+                  {buscando ? "Buscando…" : `No se encontraron pacientes con "${busqueda}"`}
                 </div>
               </div>
             </>

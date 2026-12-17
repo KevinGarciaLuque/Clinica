@@ -9,6 +9,7 @@
 const router       = require("express").Router({ mergeParams: true });
 const pool         = require("../db");
 const auth         = require("../middlewares/auth");
+const { exigirPertenencia } = require("../utils/pertenencia");
 const upload       = require("../middlewares/upload");
 const { verificarEspacio } = require("../utils/almacenamiento");
 const cloudinary   = require("../utils/cloudinary");
@@ -118,6 +119,7 @@ router.post(
       next();
     });
   },
+  exigirPertenencia,
   verificarEspacio(),
   async (req, res) => {
     try {

@@ -75,6 +75,62 @@ export function Tendencia({ param, columnas, onClick }) {
   );
 }
 
+const COLUMNAS = "minmax(0,1.4fr) 52px minmax(0,1fr) minmax(0,1fr)";
+
+function Dato({ punto, estado = null, flecha = null, fuerte = false }) {
+  if (!punto) return <span className="text-muted" style={{ fontSize: 12 }}>—</span>;
+  const color = estado === "alto" ? SUBE : estado === "bajo" ? BAJA : "#334155";
+  return (
+    <span style={{ lineHeight: 1.2, minWidth: 0 }}>
+      <span style={{ fontSize: 13.5, fontWeight: fuerte ? 700 : 500, color, whiteSpace: "nowrap" }}>
+        {fmt(punto.valor)}
+        {flecha && <span style={{ fontSize: 10, marginLeft: 4, color: estado ? color : "#64748b" }}>{flecha}</span>}
+      </span>
+      <span className="d-block text-muted" style={{ fontSize: 10.5 }}>{dayjs(punto.fecha).format("DD/MM/YY")}</span>
+    </span>
+  );
+}
+
+/** Fila del resumen: historial, valor anterior y último. Solo lleva color lo que está fuera del rango normal. */
+function Fila({ s, onClick }) {
+  const n = s.serie.length;
+  const ultimo = s.serie[n - 1], anterior = n > 1 ? s.serie[n - 2] : null;
+  const d = anterior ? ultimo.valor - anterior.valor : 0;
+  const flecha = !anterior ? null : Math.abs(d) < 1e-9 ? "=" : d > 0 ? "▲" : "▼";
+  return (
+    <button type="button" onClick={onClick} className="w-100 text-start border-0 bg-transparent py-2 px-1"
+      style={{ display: "grid", gridTemplateColumns: COLUMNAS, gap: 6, alignItems: "center", borderBottom: "1px solid #f1f5f9" }}>
+      <span style={{ minWidth: 0, overflowWrap: "anywhere", fontWeight: 600, fontSize: 13.5, color: "#1e293b", lineHeight: 1.25 }}>
+        {s.nombre}{s.unidad ? <span className="text-muted fw-normal"> ({s.unidad})</span> : ""}
+        {s.origen && s.origen !== s.nombre && <span className="d-block text-muted fw-normal" style={{ fontSize: 10.5 }}>de {s.origen}</span>}
+        {s.rango && <span className="d-block text-muted fw-normal" style={{ fontSize: 10.5 }}>normal {textoRango(s.rango)}</span>}
+      </span>
+      <span><Mini serie={s.serie} /></span>
+      <Dato punto={anterior} />
+      <span>
+        <Dato punto={ultimo} estado={s.estado} flecha={flecha} fuerte />
+        {s.estado && <span className="d-block"><EtiquetaEstado estado={s.estado} chico /></span>}
+      </span>
+    </button>
+  );
+}
+
+function Grupo({ titulo, items, alerta = false, onElegir }) {
+  return (
+    <div className="mb-3">
+      <div style={{ display: "grid", gridTemplateColumns: COLUMNAS, gap: 6, alignItems: "end", padding: "4px 4px", borderRadius: 8, background: alerta ? "#fef2f2" : "#ecfeff", color: alerta ? "#991b1b" : "#0e7490", fontSize: 11, fontWeight: 700 }}>
+        <span style={{ textTransform: "uppercase", minWidth: 0, overflowWrap: "anywhere" }}>
+          {alerta && <i className="bi bi-exclamation-triangle me-1" />}{titulo}
+        </span>
+        <span />
+        <span>Anterior</span>
+        <span>Último</span>
+      </div>
+      {items.map((s) => <Fila key={s.key} s={s} onClick={() => onElegir(s.key)} />)}
+    </div>
+  );
+}
+
 export function ModalEvolucion({ parametros, columnas, inicialId = null, onClose }) {
   const conDatos = useMemo(
     () => parametros.flatMap((p) => seriesDe(p, columnas)).filter((s) => s.serie.length > 0),
@@ -82,14 +138,17 @@ export function ModalEvolucion({ parametros, columnas, inicialId = null, onClose
   const [selKey, setSelKey] = useState(inicialId ? (conDatos.find((s) => s.key.startsWith(`${inicialId}:`))?.key ?? null) : null);
   const sel = conDatos.find((s) => s.key === selKey) || null;
 
-  // Resumen: primero los que hoy están fuera de rango, luego los que más cambiaron
-  const resumen = useMemo(() => conDatos
-    .map((s) => {
-      const a = s.serie[0], b = s.serie[s.serie.length - 1];
-      return { ...s, primero: a, ultimo: b, cambio: s.serie.length > 1 ? pct(a.valor, b.valor) : null, estado: estadoDe(b.valor, s.rango) };
-    })
-    .sort((x, y) => (Number(!!y.estado) - Number(!!x.estado)) || (Math.abs(y.cambio ?? 0) - Math.abs(x.cambio ?? 0))), [conDatos]);
-  const fuera = resumen.filter((s) => s.estado).length;
+  // Resumen: primero lo que hoy está fuera de rango; el resto, agrupado y ordenado como la hoja
+  const { fuera, grupos } = useMemo(() => {
+    const fuera = [], grupos = new Map();
+    for (const s of conDatos) {
+      const estado = estadoDe(s.serie[s.serie.length - 1].valor, s.rango);
+      if (estado) { fuera.push({ ...s, estado }); continue; }
+      if (!grupos.has(s.categoria)) grupos.set(s.categoria, []);
+      grupos.get(s.categoria).push({ ...s, estado });
+    }
+    return { fuera, grupos: [...grupos] };
+  }, [conDatos]);
 
   const datos = sel ? sel.serie.map((s) => ({ ...s, f: dayjs(s.fecha).format("DD/MM/YY") })) : [];
   const ini = datos[0], fin = datos[datos.length - 1];
@@ -113,38 +172,19 @@ export function ModalEvolucion({ parametros, columnas, inicialId = null, onClose
               <label className="form-label small fw-semibold mb-1">Examen</label>
               <select className="form-select form-select-sm mb-3" value={selKey ?? ""} onChange={(e) => setSelKey(e.target.value || null)}>
                 <option value="">Resumen de todos los exámenes</option>
-                {conDatos.map((s) => <option key={s.key} value={s.key}>{s.nombre}{s.unidad ? ` (${s.unidad})` : ""} · {s.serie.length} valor{s.serie.length === 1 ? "" : "es"}</option>)}
+                {conDatos.map((s) => <option key={s.key} value={s.key}>{s.nombre}{s.unidad ? ` (${s.unidad})` : ""}{s.origen && s.origen !== s.nombre ? ` — ${s.origen}` : ""} · {s.serie.length} valor{s.serie.length === 1 ? "" : "es"}</option>)}
               </select>
 
               {!sel ? (
                 <>
-                  {fuera > 0 && (
-                    <div className="mb-2" style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", borderRadius: 10, padding: "6px 10px", fontSize: 13 }}>
-                      <i className="bi bi-exclamation-triangle me-1" />{fuera} {fuera === 1 ? "examen" : "exámenes"} con el último valor fuera del rango normal.
-                    </div>
-                  )}
-                  <div className="text-muted mb-2" style={{ fontSize: 12 }}>Del primer al último valor anotado. Toque uno para ver su gráfica.</div>
-                  {resumen.map((s) => (
-                    <button key={s.key} type="button" onClick={() => setSelKey(s.key)}
-                      className="w-100 text-start d-flex align-items-center gap-2 flex-wrap py-2 px-2 border-0 bg-transparent"
-                      style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <span style={{ flex: "1 1 150px", fontWeight: 600, color: "#1e293b" }}>
-                        {s.nombre}{s.unidad ? <span className="text-muted fw-normal"> ({s.unidad})</span> : ""}
-                        {s.rango && <span className="text-muted fw-normal" style={{ fontSize: 11 }}> · normal {textoRango(s.rango)}</span>}
-                      </span>
-                      <span style={{ fontSize: 13, color: "#475569", whiteSpace: "nowrap" }}>
-                        {s.serie.length > 1 && <>{fmt(s.primero.valor)} <span className="text-muted" style={{ fontSize: 11 }}>{dayjs(s.primero.fecha).format("MM/YY")}</span>{" → "}</>}
-                        <strong>{fmt(s.ultimo.valor)}</strong> <span className="text-muted" style={{ fontSize: 11 }}>{dayjs(s.ultimo.fecha).format("MM/YY")}</span>
-                      </span>
-                      <EtiquetaEstado estado={s.estado} />
-                      {s.serie.length > 1 && <Cambio de={s.primero.valor} a={s.ultimo.valor} />}
-                    </button>
-                  ))}
+                  <div className="text-muted mb-2" style={{ fontSize: 12 }}>Último valor contra el anterior. Toque un examen para ver su gráfica.</div>
+                  {fuera.length > 0 && <Grupo titulo="Fuera de rango" items={fuera} onElegir={setSelKey} alerta />}
+                  {grupos.map(([categoria, items]) => <Grupo key={categoria} titulo={categoria} items={items} onElegir={setSelKey} />)}
                 </>
               ) : (
                 <>
                   <div className="mb-2" style={{ background: "#ecfeff", border: "1px solid #a5f3fc", borderRadius: 10, padding: "8px 12px", fontSize: 13.5 }}>
-                    <strong>{sel.nombre}</strong>
+                    <strong>{sel.nombre}</strong>{sel.origen && sel.origen !== sel.nombre ? <span className="text-muted"> (de {sel.origen})</span> : ""}
                     {datos.length > 1
                       ? <>: de {fmt(ini.valor)} ({ini.f}) a <strong>{fmt(fin.valor)}</strong> ({fin.f}){meses > 0 ? ` en ${meses} mes${meses === 1 ? "" : "es"}` : ""} · <Cambio de={ini.valor} a={fin.valor} /></>
                       : <>: {fmt(fin.valor)} ({fin.f})</>}

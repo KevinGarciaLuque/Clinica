@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import usePacientes from "../../hooks/usePacientes";
+import BuscadorPaciente from "../../components/BuscadorPaciente";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../api/api";
 import { listarEstetica, crearEstetica, actualizarEstetica, eliminarEstetica } from "../../utils/esteticaDatos";
@@ -22,7 +24,6 @@ const inputSt = {
 
 
 export default function ConsentimientosEsteticos() {
-  const [pacientes,      setPacientes]      = useState([]);
   const [consentimientos, setConsentimientos] = useState([]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -30,19 +31,11 @@ export default function ConsentimientosEsteticos() {
   const [showModal,      setShowModal]      = useState(false);
   const [consentimientoVer, setConsentimientoVer] = useState(null);
   const [plantillaSelec, setPlantillaSelec] = useState(null);
-  const [form,           setForm]           = useState({ paciente_id: "", plantilla_id: "", notas: "" });
+  const [form,           setForm]           = useState({ paciente_id: pacienteIdInicial || "", plantilla_id: "", notas: "" });
+  const [busqPac,        setBusqPac]        = useState("");
+  const { pacientes, buscando } = usePacientes(busqPac, [pacienteIdInicial, form.paciente_id]);
 
   useEffect(() => {
-    api.get("/pacientes").then(r => {
-      const listaPacientes = r.data.data || [];
-      setPacientes(listaPacientes);
-      if (pacienteIdInicial) {
-        const pacienteInicial = listaPacientes.find(p => String(p.id) === String(pacienteIdInicial));
-        if (pacienteInicial) {
-          setForm(f => ({ ...f, paciente_id: String(pacienteInicial.id) }));
-        }
-      }
-    }).catch(() => {});
     // Los consentimientos se guardan en el servidor (antes solo en este navegador)
     listarEstetica("consentimiento").then(l => setConsentimientos(l.reverse())).catch(() => {});
   }, [pacienteIdInicial]);
@@ -376,11 +369,8 @@ export default function ConsentimientosEsteticos() {
                 <div>
                   <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase",
                                    letterSpacing: ".05em", display: "block", marginBottom: 6 }}>Paciente *</label>
-                  <select style={inputSt} value={form.paciente_id}
-                    onChange={e => setForm(f => ({ ...f, paciente_id: e.target.value }))} required>
-                    <option value="">— Seleccionar —</option>
-                    {pacientes.map(p => <option key={p.id} value={p.id}>{p.nombres} {p.apellidos}</option>)}
-                  </select>
+                  <BuscadorPaciente pacientes={pacientes} buscando={buscando} texto={busqPac} onTexto={setBusqPac} style={inputSt} required
+                    value={form.paciente_id} onChange={id => setForm(f => ({ ...f, paciente_id: id }))} />
                 </div>
                 <div>
                   <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase",

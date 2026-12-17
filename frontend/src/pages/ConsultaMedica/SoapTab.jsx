@@ -236,7 +236,7 @@ function CieBuscador({ value, desc, onChange, onClear, readOnly, placeholder = "
 // ══════════════════════════════════════════════════════════════════════
 // TAB: SOAP
 // ══════════════════════════════════════════════════════════════════════
-export default function SoapTab({ soap, setSoap, vitals, setVitals, firmada, paciente, registrarCurva, setRegistrarCurva, paliativos, lineaEscalas }) {
+export default function SoapTab({ soap, setSoap, vitals, setVitals, firmada, paciente, registrarCurva, setRegistrarCurva, paliativos, lineaEscalas, preclinica }) {
   const { user } = useAuth();
   const especialidad = user?.especialidad || "Medicina General";
   const cie10Ref = useRef(null);
@@ -376,6 +376,12 @@ export default function SoapTab({ soap, setSoap, vitals, setVitals, firmada, pac
               </div>
             )}
           </div>
+          {preclinica && (
+            <div className="small mb-2" style={{ color: "#0f766e" }}>
+              <i className="bi bi-check2-circle me-1" />
+              Signos tomados en pre-clínica a las {preclinica.hora}{preclinica.por ? ` por ${preclinica.por}` : ""}
+            </div>
+          )}
           <div className="row g-2">
             {VITALS_FIELDS.filter(f => (!f.pediatricOnly || esPediatrico) && !(paliativos && ["talla", "imc", "sc", "pc"].includes(f.key))).map(f => (
               <div key={f.key} className="col-6 col-md-3">

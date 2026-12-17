@@ -5,6 +5,7 @@ const path        = require("path");
 const fs          = require("fs");
 const db          = require("../db");
 const auth        = require("../middlewares/auth");
+const { exigirPertenencia } = require("../utils/pertenencia");
 const cloudinary  = require("../utils/cloudinary");
 const streamifier = require("streamifier");
 const { verificarEspacio, asegurarColumnaGaleria } = require("../utils/almacenamiento");
@@ -177,7 +178,7 @@ router.get("/fotos", auth(...ROLES), async (req, res) => {
 });
 
 // POST subir foto
-router.post("/fotos", auth(...ROLES_ESCRITURA), upload.single("archivo"), verificarEspacio(), async (req, res) => {
+router.post("/fotos", auth(...ROLES_ESCRITURA), upload.single("archivo"), exigirPertenencia, verificarEspacio(), async (req, res) => {
   try {
     const cid = req.user.clinica_id;
     const { sesion_id, paciente_id, momento, pose } = req.body;

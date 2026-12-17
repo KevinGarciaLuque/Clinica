@@ -2,6 +2,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useNovedades, abrirPanelNovedades } from "../utils/novedades";
 import { useAuth } from "../auth/AuthContext";
+import { esLimitado } from "../utils/accesoLimitado";
 
 /* ─── Paleta ─────────────────────────────────────────────────────── */
 const C = {
@@ -72,6 +73,13 @@ const superItems = [
   { to: "/superadmin/novedades",       label: "Novedades",       icon: "bi-stars" },
 ];
 
+// Recepción con acceso limitado (pre-clínica)
+const MENU_LIMITADO = [
+  { to: "/pacientes",      label: "Pacientes",      icon: "bi-people-fill" },
+  { to: "/signos-vitales", label: "Signos vitales", icon: "bi-heart-pulse-fill" },
+  { to: "/citas",          label: "Citas",          icon: "bi-calendar-check-fill" },
+];
+
 /** Renderiza ícono: Bootstrap Icons (bi-*) o emoji/texto */
 function SidebarIcon({ icon, style }) {
   if (!icon) return null;
@@ -80,7 +88,7 @@ function SidebarIcon({ icon, style }) {
 }
 
 // Módulos que son funciones DENTRO de la consulta (pestañas), no ítems de menú.
-const MODULOS_NO_MENU = new Set(["cardiologia_ecocardiograma", "nutricion_consulta", "escalas_paliativos"]);
+const MODULOS_NO_MENU = new Set(["cardiologia_ecocardiograma", "nutricion_consulta", "escalas_paliativos", "whatsapp_recordatorios"]);
 
 /** Convierte respuesta del API de módulos a items del sidebar */
 function modulosToItems(modulos) {
@@ -155,6 +163,12 @@ function getMenuSections(tipo, modulos) {
     const resto = mainItems.filter(m => !prioridad.includes(m.to) && m.to !== "/cumpleaneros");
     const cumple = mainItems.find(m => m.to === "/cumpleaneros");
     mainItems = [...enPrioridad, ...resto, ...(cumple ? [cumple] : [])];
+  }
+
+  // Recordatorios es una pestaña de Configuración: quien tiene Configuración no la ve suelta en el menú
+  const adminBase = tipo === "MEDICO" ? medicoItems : tipo === "ADMIN" || tipo === "SUPER_ADMIN" ? adminItems : [];
+  if (filtrarPorPermiso(adminBase).some(i => i.to === "/admin/config")) {
+    mainItems = mainItems.filter(m => m.to !== "/recordatorios");
   }
 
   const gestion = GESTION_ORDEN.map(to => mainItems.find(m => m.to === to)).filter(Boolean);
@@ -536,7 +550,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavigate }) {
   const novedades = useNovedades();
   const { user, modulos } = useAuth();
   const initials = `${user?.nombres?.[0] ?? ""}${user?.apellidos?.[0] ?? ""}`;
-  const { super: sItems, main, gestion, admin } = getMenuSections(user?.tipo, modulos);
+  const { super: sItems, main, gestion, admin } = esLimitado(user)
+    ? { super: [], main: MENU_LIMITADO, gestion: [], admin: [] }
+    : getMenuSections(user?.tipo, modulos);
   const [showFotoModal, setShowFotoModal] = useState(false);
 
   return (

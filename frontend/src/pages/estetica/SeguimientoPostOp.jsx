@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import usePacientes from "../../hooks/usePacientes";
+import BuscadorPaciente from "../../components/BuscadorPaciente";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import api from "../../api/api";
 import { listarEstetica, crearEstetica, eliminarEstetica } from "../../utils/esteticaDatos";
 
 // Fotos que manda el paciente: en la nube (URL completa) o en el servidor (/uploads/…)
@@ -33,11 +34,12 @@ const CICATRIZ_OPC = ["Sin alteraciones", "Eritematosa", "Elevada", "Deprimida",
 const RESULTADO_OPC = ["Excelente", "Muy bueno", "Bueno", "Regular", "Requiere revisión"];
 
 export default function SeguimientoPostOp() {
-  const [pacientes,   setPacientes]  = useState([]);
-  const [pacId,       setPacId]      = useState("");
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const pacienteIdInicial = searchParams.get("paciente_id");
+  const [pacId,       setPacId]      = useState(pacienteIdInicial || "");
+  const [busqPac,     setBusqPac]    = useState("");
+  const { pacientes, buscando } = usePacientes(busqPac, [pacienteIdInicial, pacId]);
   const [registros,   setRegistros]  = useState([]);
   const [showModal,   setShowModal]  = useState(false);
   const [form,        setForm]       = useState(initForm());
@@ -49,17 +51,6 @@ export default function SeguimientoPostOp() {
       indicaciones: "", proxima_cita: "", necesita_retoq: false,
     };
   }
-
-  useEffect(() => {
-    api.get("/pacientes").then(r => {
-      const listaPacientes = r.data.data || [];
-      setPacientes(listaPacientes);
-      if (pacienteIdInicial) {
-        const pacienteInicial = listaPacientes.find(p => String(p.id) === String(pacienteIdInicial));
-        if (pacienteInicial) setPacId(String(pacienteInicial.id));
-      }
-    }).catch(() => {});
-  }, [pacienteIdInicial]);
 
   // Los controles se guardan en el servidor (antes solo en este navegador)
   useEffect(() => {
@@ -141,10 +132,8 @@ export default function SeguimientoPostOp() {
       <div style={{ maxWidth: 380, marginBottom: 24 }}>
         <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase",
                          letterSpacing: ".05em", display: "block", marginBottom: 6 }}>Paciente</label>
-        <select style={{ ...inputSt }} value={pacId} onChange={e => setPacId(e.target.value)}>
-          <option value="">— Seleccionar paciente —</option>
-          {pacientes.map(p => <option key={p.id} value={p.id}>{p.nombres} {p.apellidos}</option>)}
-        </select>
+        <BuscadorPaciente pacientes={pacientes} buscando={buscando} texto={busqPac} onTexto={setBusqPac} style={inputSt}
+          value={pacId} onChange={setPacId} />
       </div>
 
       {/* Info paciente */}

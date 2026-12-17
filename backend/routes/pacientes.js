@@ -16,6 +16,7 @@ const hoySql = async (clinicaId) => `DATE(${ahoraLocalSql(await zonaClinica(clin
 const { requireModulo } = require("../middlewares/moduloPermiso");
 const { titleCaseNombre, buscarDuplicados } = require("../utils/pacientesDuplicados");
 const { asegurarEsquema: asegurarAcceso, modoPrivado, filtroPacientes, negarSiNoPuede, ROLES_PRIVADOS } = require("../utils/accesoPacientes");
+const { expandirAntecedentes } = require("../utils/antecedentes");
 
 const PACIENTE_EXPORT_COLUMNS = [
   { header: "ID",                     key: "id",                            width: 8  },
@@ -163,7 +164,7 @@ async function getResumenClinico(pacienteId) {
     estudios: estudios
       .map(e => `${fechaCorta(e.creado_en)} [${e.tipo}] ${e.descripcion || ""} (${e.estado})${e.resultados ? `: ${e.resultados}` : ""}`.trim())
       .join("\n"),
-    antecedentes: antecedentes.map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
+    antecedentes: expandirAntecedentes(antecedentes).map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
     alergias: alergias.map(a => `${a.agente} (${a.tipo}, ${a.severidad})${a.reaccion ? ` - ${a.reaccion}` : ""}`).join("; "),
   };
 }
@@ -185,7 +186,7 @@ function formatResumenClinico({ citas = [], historias = [], recetaItems = [], es
     estudios: estudios
       .map(e => `${fechaCorta(e.creado_en)} [${e.tipo}] ${e.descripcion || ""} (${e.estado})${e.resultados ? `: ${e.resultados}` : ""}`.trim())
       .join("\n"),
-    antecedentes: antecedentes.map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
+    antecedentes: expandirAntecedentes(antecedentes).map(a => `${a.tipo}: ${a.descripcion}`).join("; "),
     alergias: alergias.map(a => `${a.agente} (${a.tipo}, ${a.severidad})${a.reaccion ? ` - ${a.reaccion}` : ""}`).join("; "),
   };
 }
@@ -293,10 +294,14 @@ router.get("/", auth("ADMIN","MEDICO","PSICOLOGO","ENFERMERA","RECEPCIONISTA","S
     let whereSql = "WHERE clinica_id=? ";
     const whereParams = [clinicaId];
 
-    if (q) {
+    // Cada palabra debe estar en algún campo: así «Ana López» encuentra nombre + apellido
+    for (const palabra of q.split(/\s+/).filter(Boolean).slice(0, 6)) {
       whereSql += "AND (nombres LIKE ? OR apellidos LIKE ? OR dni LIKE ? OR telefono LIKE ?) ";
-      whereParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+      whereParams.push(`%${palabra}%`, `%${palabra}%`, `%${palabra}%`, `%${palabra}%`);
     }
+    // ?ids=1,2,3: pacientes concretos (siempre dentro de la clínica)
+    const ids = String(req.query.ids || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200);
+    if (ids.length) { whereSql += "AND id IN (?) "; whereParams.push(ids); }
     // Modo «Cada médico sus pacientes»: el médico solo ve los suyos (sin efecto si está apagado)
     const fp = await filtroPacientes(req, "pacientes");
     if (fp.sql) { whereSql += fp.sql + " "; whereParams.push(...fp.params); }

@@ -1,10 +1,12 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import PrivateRoute from "./auth/PrivateRoute";
+import { useAuth } from "./auth/AuthContext";
 import AppLayout from "./components/AppLayout";
 
 import Login from "./pages/Login";
 
+const SignosVitales = lazy(() => import("./pages/SignosVitales"));
 const Dashboard       = lazy(() => import("./pages/Dashboard"));
 const Estadisticas    = lazy(() => import("./pages/Estadisticas"));
 const Facturacion     = lazy(() => import("./pages/Facturacion"));
@@ -89,6 +91,14 @@ const ConsultaEducacion = lazy(() => import("./pages/educacion/ConsultaEducacion
 
 // Módulos adicionales
 const Recordatorios   = lazy(() => import("./pages/Recordatorios"));
+
+/** La dirección /recordatorios lleva a la pestaña dentro de Configuración (si el usuario la tiene) */
+function RecordatoriosRuta() {
+  const { modulos } = useAuth();
+  return modulos.some((m) => m.ruta === "/admin/config")
+    ? <Navigate to="/admin/config?tab=recordatorios" replace />
+    : <Recordatorios />;
+}
 const Recepcion       = lazy(() => import("./pages/Recepcion"));
 const PerfilUsuario   = lazy(() => import("./pages/PerfilUsuario"));
 const Catalogos       = lazy(() => import("./pages/Catalogos"));
@@ -179,6 +189,7 @@ export default function App() {
         <Route path="/pacientes/importar"     element={<Suspense fallback={<PageSkeleton />}><ImportarPacientes /></Suspense>} />
         <Route path="/pacientes/:id/perfil"   element={<Suspense fallback={<PageSkeleton />}><PerfilPaciente /></Suspense>} />
         <Route path="/citas"                  element={<Citas />} />
+        <Route path="/signos-vitales"         element={<Suspense fallback={<PageSkeleton />}><SignosVitales /></Suspense>} />
         <Route path="/facturacion"            element={<Facturacion />} />
         <Route path="/caja"                   element={<Caja />} />
         <Route path="/finanzas"               element={<Finanzas />} />
@@ -232,7 +243,7 @@ export default function App() {
         {/* Módulo de recordatorios */}
         <Route path="/recordatorios" element={
           <RolRoute roles={["ADMIN","SUPER_ADMIN","MEDICO"]}>
-            <Recordatorios />
+            <RecordatoriosRuta />
           </RolRoute>
         } />
 

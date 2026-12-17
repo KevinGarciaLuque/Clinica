@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
+import { esLimitado, rutaPermitida } from "../utils/accesoLimitado";
 import NavbarApp from "./NavbarApp";
 import Sidebar from "./Sidebar";
 import AvisoRenovacion from "./AvisoRenovacion";
@@ -20,6 +22,8 @@ export default function AppLayout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const clinicaActiva = useClinicaActiva();
+  const { user } = useAuth();
+  const bloqueada = esLimitado(user) && !rutaPermitida(pathname);
 
   const salirClinicaActiva = () => {
     limpiarClinicaActiva();
@@ -217,7 +221,7 @@ export default function AppLayout() {
           >
             {!pathname.startsWith("/psicologia") && <AvisoReloj />}
             {!pathname.startsWith("/psicologia") && <AvisoAlmacenamiento />}
-            <Outlet />
+            {bloqueada ? <Navigate to="/pacientes" replace /> : <Outlet />}
           </div>
         </main>
       </div>

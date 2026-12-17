@@ -17,9 +17,11 @@ const { tituloMedico } = require("../utils/tituloMedico");
 const { enlaceCita, asegurarTabla: asegurarEnlaces } = require("../utils/citaEnlace");
 const { citasConVideo } = require("./videoconsultas");
 const { filtroSucursal } = require("../utils/sucursales");
+const { requireModuloPago, modulosPago, activo } = require("../utils/modulosPago");
 
 const ROLES = ["ADMIN", "MEDICO", "PSICOLOGO", "RECEPCIONISTA", "ENFERMERA", "SUPER_ADMIN"];
 const ESTADOS_ACTIVOS = ["PENDIENTE", "CONFIRMADA", "PENDIENTE_APROBACION"];
+const conPago = requireModuloPago("whatsapp_recordatorios");
 
 const CODIGO_PAIS = {
   HN: "504", GT: "502", SV: "503", NI: "505", CR: "506", PA: "507", MX: "52", US: "1", DO: "1",
@@ -79,7 +81,69 @@ function rellenar(texto, v) {
   return t;
 }
 
-router.get("/", auth(...ROLES), async (req, res) => {
+const SELECT_CITAS =
+  `SELECT c.id, c.medico_id, c.estado, DATE_FORMAT(c.inicio, '%Y-%m-%d %H:%i') AS inicio, c.tipo_consulta,
+          p.id AS paciente_id, p.nombres, p.apellidos, p.telefono,
+          u.nombres AS med_nombres, u.apellidos AS med_apellidos, u.sexo AS med_sexo, u.tipo AS med_tipo,
+          e.accion AS respuesta, DATE_FORMAT(e.accion_en, '%Y-%m-%d %H:%i') AS respuesta_en,
+          UNIX_TIMESTAMP(e.accion_en) AS respuesta_ts, UNIX_TIMESTAMP(w.enviado_en) AS enviado_ts,
+          w.enviado_en, w.veces
+   FROM citas c
+   JOIN pacientes p ON p.id = c.paciente_id
+   JOIN usuarios u ON u.id = c.medico_id
+   LEFT JOIN cita_enlaces e ON e.cita_id = c.id
+   LEFT JOIN whatsapp_recordatorios_manuales w ON w.cita_id = c.id`;
+
+const diaLargo = (fecha) =>
+  new Date(`${fecha}T12:00:00Z`).toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+
+/** Mensaje del recordatorio y enlace wa.me de una cita */
+async function armarRecordatorio(c, clinica, plantilla, esVideo) {
+  const [h, m] = c.inicio.slice(11, 16).split(":").map(Number);
+  const hora = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+  const medico = `${tituloMedico(c.med_sexo, { tipo: c.med_tipo })}${c.med_nombres} ${c.med_apellidos}`.trim();
+  const enlace = await enlaceCita(c.id);
+  let mensaje = rellenar(plantilla, {
+    nombre: String(c.nombres || "").split(" ")[0], paciente: `${c.nombres} ${c.apellidos}`.trim(),
+    clinica: clinica?.nombre || "la clínica", medico, fecha: diaLargo(c.inicio.slice(0, 10)), hora, enlace_cita: enlace || "",
+  });
+  if (esVideo && enlace) {
+    mensaje += `\n\n📹 *Es una videoconsulta:* a la hora de su cita entre desde el mismo enlace y toque «Entrar a la videoconsulta». No necesita instalar nada.`;
+  }
+  const tel = telefonoWhatsapp(c.telefono, clinica?.pais);
+  return { hora, medico, mensaje, whatsapp: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null };
+}
+
+/**
+ * GET /cita/:citaId → respuesta del paciente (para el detalle de la cita). La respuesta se
+ * ve siempre; el enlace de envío solo si el módulo de pago está activado.
+ */
+router.get("/cita/:citaId", auth(...ROLES), async (req, res) => {
+  try {
+    const clinicaId = clinicaDe(req);
+    await asegurarTabla();
+    await asegurarEnlaces();
+    const fs = await filtroSucursal(req, "c.sucursal_id");
+    const [[c]] = await pool.query(`${SELECT_CITAS} WHERE c.clinica_id = ? AND c.id = ?${fs.sql}`, [clinicaId, req.params.citaId, ...fs.params]);
+    if (!c) return res.status(404).json({ ok: false, msg: "Cita no encontrada." });
+    const puedeEnviar = !!req.user.super ||
+      (await modulosPago(req.user.clinica_id, req.user.id)).some((m) => m.clave === "whatsapp_recordatorios" && activo(m));
+    let whatsapp = null;
+    if (puedeEnviar && ESTADOS_ACTIVOS.includes(c.estado)) {
+      const [[clinica]] = await pool.query("SELECT nombre, pais FROM clinicas WHERE id = ?", [clinicaId]);
+      const conVideo = await citasConVideo([c.id]);
+      ({ whatsapp } = await armarRecordatorio(c, clinica, (await plantillaClinica(clinicaId)) || MENSAJE_BASE, conVideo.has(c.id)));
+    }
+    res.json({ ok: true, data: {
+      estado: c.estado, respuesta: c.respuesta || null, respuesta_ts: c.respuesta_ts || null,
+      enviado_ts: c.enviado_ts || null, puede_enviar: puedeEnviar, sin_telefono: !c.telefono, whatsapp,
+    } });
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: e.message });
+  }
+});
+
+router.get("/", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);
     if (!clinicaId) return res.status(400).json({ ok: false, msg: "Seleccione una clínica." });
@@ -93,56 +157,35 @@ router.get("/", auth(...ROLES), async (req, res) => {
     const [[clinica]] = await pool.query("SELECT nombre, pais FROM clinicas WHERE id = ?", [clinicaId]);
     const fs = await filtroSucursal(req, "c.sucursal_id");
     const [citas] = await pool.query(
-      `SELECT c.id, c.estado, DATE_FORMAT(c.inicio, '%Y-%m-%d %H:%i') AS inicio, c.tipo_consulta,
-              p.id AS paciente_id, p.nombres, p.apellidos, p.telefono,
-              u.nombres AS med_nombres, u.apellidos AS med_apellidos, u.sexo AS med_sexo, u.tipo AS med_tipo,
-              e.accion AS respuesta, DATE_FORMAT(e.accion_en, '%Y-%m-%d %H:%i') AS respuesta_en,
-              w.enviado_en, w.veces
-       FROM citas c
-       JOIN pacientes p ON p.id = c.paciente_id
-       JOIN usuarios u ON u.id = c.medico_id
-       LEFT JOIN cita_enlaces e ON e.cita_id = c.id
-       LEFT JOIN whatsapp_recordatorios_manuales w ON w.cita_id = c.id
+      `${SELECT_CITAS}
        WHERE c.clinica_id = ? AND ${DIA_SQL("c.inicio")} AND c.estado IN (?)${fs.sql}
        ORDER BY c.inicio ASC`,
       [clinicaId, fecha, fecha, ESTADOS_ACTIVOS, ...fs.params]
     );
 
     const plantilla = (await plantillaClinica(clinicaId)) || MENSAJE_BASE;
-    const dia = new Date(`${fecha}T12:00:00Z`).toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+    const dia = diaLargo(fecha);
 
     const conVideo = await citasConVideo(citas.map((c) => c.id));
     const data = [];
     for (const c of citas) {
-      const [h, m] = c.inicio.slice(11, 16).split(":").map(Number);
-      const hora = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
-      const medico = `${tituloMedico(c.med_sexo, { tipo: c.med_tipo })}${c.med_nombres} ${c.med_apellidos}`.trim();
-      const enlace = await enlaceCita(c.id);
-      const nombre = String(c.nombres || "").split(" ")[0];
-      let mensaje = rellenar(plantilla, {
-        nombre, paciente: `${c.nombres} ${c.apellidos}`.trim(), clinica: clinica?.nombre || "la clínica",
-        medico, fecha: dia, hora, enlace_cita: enlace || "",
-      });
-      if (conVideo.has(c.id) && enlace) {
-        mensaje += `\n\n📹 *Es una videoconsulta:* a la hora de su cita entre desde el mismo enlace y toque «Entrar a la videoconsulta». No necesita instalar nada.`;
-      }
-      const tel = telefonoWhatsapp(c.telefono, clinica?.pais);
+      const { hora, medico, mensaje, whatsapp } = await armarRecordatorio(c, clinica, plantilla, conVideo.has(c.id));
       data.push({
         cita_id: c.id, inicio: c.inicio, hora, es_video: conVideo.has(c.id), estado: c.estado, tipo_consulta: c.tipo_consulta,
         paciente_id: c.paciente_id, paciente: `${c.nombres} ${c.apellidos}`.trim(), telefono: c.telefono || null,
-        medico, respuesta: c.estado === "CONFIRMADA" && !c.respuesta ? "CONFIRMADA" : c.respuesta || null,
+        medico, mia: Number(c.medico_id) === Number(req.user.id), respuesta: c.estado === "CONFIRMADA" && !c.respuesta ? "CONFIRMADA" : c.respuesta || null,
         respuesta_en: c.respuesta_en, enviado_en: c.enviado_en || null, veces: c.veces || 0,
-        whatsapp: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null,
+        whatsapp,
         mensaje,
       });
     }
-    res.json({ ok: true, fecha, dia, data });
+    res.json({ ok: true, fecha, dia, data, soy_medico: ["MEDICO", "PSICOLOGO"].includes(req.user.tipo) });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }
 });
 
-router.post("/:citaId/enviado", auth(...ROLES), async (req, res) => {
+router.post("/:citaId/enviado", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);
     await asegurarTabla();

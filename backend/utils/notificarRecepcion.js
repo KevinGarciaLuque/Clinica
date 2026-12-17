@@ -5,7 +5,7 @@
  */
 async function notificarRecepcionistas(pool, sse, webPush, { clinicaId, tipo, mensaje, pacienteId = null, citaId = null }) {
   const [usuarios] = await pool.query(
-    `SELECT id FROM usuarios WHERE clinica_id=? AND activo=1 AND tipo='RECEPCIONISTA'`,
+    `SELECT id FROM usuarios WHERE clinica_id=? AND activo=1 AND tipo='RECEPCIONISTA' AND COALESCE(acceso_limitado,0)=0`,
     [clinicaId]
   );
   if (!usuarios.length) return;

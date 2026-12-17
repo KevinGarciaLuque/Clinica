@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import usePacientes from "../../hooks/usePacientes";
+import coincidePaciente from "../../utils/coincidePaciente";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import api from "../../api/api";
 import { fechaLocal } from "../../utils/fechaNacimiento";
 import { listarEstetica, crearEstetica, eliminarEstetica } from "../../utils/esteticaDatos";
 
@@ -62,8 +63,6 @@ const ZONAS = [
 ];
 
 export default function FichaEstetica() {
-  const [pacientes,   setPacientes]  = useState([]);
-  const [pacientesConFicha, setPacientesConFicha] = useState([]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const pacienteIdInicial = searchParams.get("paciente_id");
@@ -79,44 +78,34 @@ export default function FichaEstetica() {
   const [pacModal,    setPacModal]   = useState(null);
   // Fichas guardadas en el servidor, por paciente (antes solo en este navegador)
   const [fichas,      setFichas]     = useState({});
+  const { pacientes, buscando } = usePacientes(busqueda, [pacienteIdInicial, pacId, ...Object.keys(fichas)]);
+  const preseleccionado = useRef(null);
+  const pacientesConFicha = pacientes
+    .filter(p => fichas[p.id])
+    .map(p => ({ ...p, ultima_actualizacion: fichas[p.id].actualizado_en || fichas[p.id]._actualizado_en || fichas[p.id]._creado_en || new Date().toISOString() }))
+    .sort((a, b) => new Date(b.ultima_actualizacion) - new Date(a.ultima_actualizacion));
 
   useEffect(() => {
-    cargarDatos();
+    cargarFichas();
   }, []);
 
-  const cargarDatos = async () => {
-    try {
-      const r = await api.get("/pacientes");
-      const pacs = r.data.data || [];
-      setPacientes(pacs);
-      cargarPacientesConFicha(pacs);
-      if (pacienteIdInicial) {
-        const pacienteInicial = pacs.find(p => String(p.id) === String(pacienteIdInicial));
-        if (pacienteInicial) {
-          setPacId(String(pacienteInicial.id));
-          setBusqueda(`${pacienteInicial.nombres} ${pacienteInicial.apellidos}`);
-          setMostrarLista(false);
-        }
-      }
-    } catch (e) {
-      console.error("Error al cargar pacientes:", e);
-    }
-  };
-
-  const cargarPacientesConFicha = async (pacs = pacientes) => {
+  const cargarFichas = async () => {
     let lista = [];
     try { lista = await listarEstetica("ficha"); } catch (e) { console.error("Error al cargar fichas:", e); return; }
     const mapa = {};
     lista.forEach(f => { if (!mapa[f.paciente_id]) mapa[f.paciente_id] = f; });
-    const conFicha = [];
-    pacs.forEach(p => {
-      const f = mapa[p.id];
-      if (f) conFicha.push({ ...p, ultima_actualizacion: f.actualizado_en || f._actualizado_en || f._creado_en || new Date().toISOString() });
-    });
-    conFicha.sort((a, b) => new Date(b.ultima_actualizacion) - new Date(a.ultima_actualizacion));
     setFichas(mapa);
-    setPacientesConFicha(conFicha);
   };
+
+  useEffect(() => {
+    if (!pacienteIdInicial || preseleccionado.current === pacienteIdInicial) return;
+    const p = pacientes.find(x => String(x.id) === String(pacienteIdInicial));
+    if (!p) return;
+    preseleccionado.current = pacienteIdInicial;
+    setPacId(String(p.id));
+    setBusqueda(`${p.nombres} ${p.apellidos}`);
+    setMostrarLista(false);
+  }, [pacienteIdInicial, pacientes]);
 
   useEffect(() => {
     if (!pacId) { setFicha(null); setEditando(false); return; }
@@ -142,13 +131,13 @@ export default function FichaEstetica() {
     setGuardado(true);
     setTimeout(() => setGuardado(false), 3000);
     // Actualizar lista de pacientes con ficha
-    cargarPacientesConFicha(pacientes);
+    cargarFichas();
   };
 
   const eliminarFicha = () => {
     if (!window.confirm('¿Eliminar la ficha estética de este paciente? Esta acción no se puede deshacer.')) return;
     const f = fichas[pacId];
-    if (f) eliminarEstetica(f.id).catch(() => alert("No se pudo eliminar la ficha.")).then(() => cargarPacientesConFicha(pacientes));
+    if (f) eliminarEstetica(f.id).catch(() => alert("No se pudo eliminar la ficha.")).then(() => cargarFichas());
     setFicha(null);
     setEditando(false);
     setPacId("");
@@ -169,10 +158,7 @@ export default function FichaEstetica() {
 
   const pacSeleccionado = pacientes.find(p => String(p.id) === String(pacId));
 
-  const pacientesFiltrados = pacientes.filter(p => {
-    const textoCompleto = `${p.nombres} ${p.apellidos} ${p.dni || ""}`.toLowerCase();
-    return textoCompleto.includes(busqueda.toLowerCase());
-  });
+  const pacientesFiltrados = pacientes.filter(p => coincidePaciente(p, busqueda));
 
   const seleccionarPaciente = (paciente) => {
     setPacId(paciente.id);
@@ -399,7 +385,7 @@ export default function FichaEstetica() {
               }}>
                 <i className="bi bi-search" style={{ fontSize: 24, color: C.muted, marginBottom: 8, display: "block" }} />
                 <div style={{ color: C.muted, fontSize: 13 }}>
-                  No se encontraron pacientes con "{busqueda}"
+                  {buscando ? "Buscando…" : `No se encontraron pacientes con "${busqueda}"`}
                 </div>
               </div>
             </>
@@ -498,7 +484,7 @@ export default function FichaEstetica() {
                       onEliminar={() => {
                         if (!window.confirm(`¿Eliminar la ficha de ${pac.nombres} ${pac.apellidos}?`)) return;
                         const f = fichas[pac.id];
-                        if (f) eliminarEstetica(f.id).then(() => cargarPacientesConFicha(pacientes)).catch(() => alert("No se pudo eliminar la ficha."));
+                        if (f) eliminarEstetica(f.id).then(() => cargarFichas()).catch(() => alert("No se pudo eliminar la ficha."));
                       }}
                     />
                   ))}

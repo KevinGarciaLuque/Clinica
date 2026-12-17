@@ -221,6 +221,7 @@ app.use("/api/opiniones",      require("./routes/opiniones"));
 app.use("/api/controles",      require("./routes/controles"));
 app.use("/api/novedades",      require("./routes/novedades"));
 app.use("/api/antes-de-entrar", require("./routes/antesDeEntrar"));
+app.use("/api/signos-vitales",  require("./routes/signosVitales"));
 app.use("/api/evolucion",       require("./routes/evolucion"));
 app.use("/api/notas-evolucion", require("./routes/notasEvolucion"));
 app.use("/api/documentos-word", require("./routes/documentosWord"));
@@ -845,6 +846,9 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] citas.estado OK");
     }
 
+    // Columna acceso_limitado (recepción de pre-clínica)
+    await require("./utils/accesoLimitado").asegurarEsquema();
+
     // Columna two_factor_enabled en usuarios (2FA por correo, opcional por usuario)
     const [col2fa] = await pool.query(`
       SELECT COUNT(*) AS n FROM information_schema.COLUMNS
@@ -996,6 +1000,18 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] módulo nutrición OK");
     } catch (e) {
       console.warn("⚠️  [auto-migrate] módulo nutrición:", e.message);
+    }
+
+    // Recordatorios por WhatsApp: se cobra aparte. Solo se registra el módulo; queda apagado
+    // hasta que el SUPER_ADMIN lo active en Permisos (ver utils/modulosPago.js).
+    try {
+      await pool.query(
+        `INSERT IGNORE INTO modulos_sistema (clave, nombre, icono, ruta, disponible, orden, descripcion, para_normal, para_pediatrica)
+         VALUES ('whatsapp_recordatorios', 'Recordatorios por WhatsApp (de pago)', 'bi-whatsapp', '/citas', 1, 48, 'Botón para enviar recordatorios de citas por WhatsApp desde Citas y Recepción', 1, 1)`
+      );
+      console.log("✅ [auto-migrate] módulo recordatorios WhatsApp OK");
+    } catch (e) {
+      console.warn("⚠️  [auto-migrate] módulo recordatorios WhatsApp:", e.message);
     }
 
     // Cuidados paliativos: tipo de clínica nuevo + pestaña "Escalas" dentro de la consulta

@@ -519,7 +519,6 @@ export default function HistoriaClinica() {
                 setPaciente(null);
                 setHistorias([]);
                 setAlergias([]);
-                setAntecedentes([]);
                 setSearch("");
               }}
               style={{
@@ -592,6 +591,7 @@ export default function HistoriaClinica() {
             <AntecedentesClinico
               pacienteId={selPacId || paciente_id}
               sexo={paciente?.sexo}
+              fechaNacimiento={paciente?.fecha_nacimiento}
             />
           )}
 

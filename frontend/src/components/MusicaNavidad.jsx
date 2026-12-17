@@ -1,9 +1,11 @@
 /**
  * Música navideña de fondo (Jingle Bells, de dominio público) con botón para silenciar.
- * Se toca con el navegador (Web Audio), sin archivos de audio. Los navegadores no permiten
- * sonido hasta que la persona toca la página, así que empieza con el primer clic o toque.
+ * Se toca con el navegador (Web Audio), sin archivos de audio. Intenta sonar al entrar; si el
+ * navegador no lo permite (lo normal en una primera visita), empieza con el primer clic o toque.
+ * Mientras suena, el botón emite ondas para que se vea desde dónde silenciarla.
  * Si se silencia, queda recordado en ese navegador. Solo en temporada navideña.
  * Mientras suena, junto al botón aparece una barra para subir o bajar el volumen (también se recuerda).
+ * La barra se esconde al tocar en otro lado; vuelve al pasar el ratón o tocar el botón.
  */
 import { useEffect, useRef, useState } from "react";
 import { esTemporadaNavidad } from "../utils/temporada";
@@ -11,7 +13,7 @@ import { esTemporadaNavidad } from "../utils/temporada";
 const CLAVE = "musica_navidad_silencio";
 const ARCHIVO = "/navidad.mp3";
 const CLAVE_VOL = "musica_navidad_volumen";
-const VOL_INICIAL = 35;
+const VOL_INICIAL = 15;
 const leerVolumen = () => {
   try { const v = Number(localStorage.getItem(CLAVE_VOL)); return localStorage.getItem(CLAVE_VOL) != null && v >= 0 && v <= 100 ? v : VOL_INICIAL; } catch { return VOL_INICIAL; }
 };
@@ -84,13 +86,23 @@ export default function MusicaNavidad() {
   const audio = useRef({ ctx: null, master: null, timer: null, siguiente: 0, mp3: null });
   const [volumen, setVolumenEstado] = useState(leerVolumen);
   const volRef = useRef(volumen);
+  const [abierta, setAbierta] = useState(true); // barra de volumen a la vista
+  const cajaRef = useRef(null);
+  useEffect(() => {
+    if (!sonando || !abierta) return undefined;
+    const fuera = (e) => { if (!cajaRef.current?.contains(e.target)) setAbierta(false); };
+    document.addEventListener("pointerdown", fuera);
+    return () => document.removeEventListener("pointerdown", fuera);
+  }, [sonando, abierta]);
   // Si existe /navidad.mp3 (carpeta frontend/public), se usa esa canción; si no, Jingle Bells
   const [cancion, setCancion] = useState(null);
+  const [revisado, setRevisado] = useState(false); // ya se sabe qué canción tocar
   useEffect(() => {
     if (!activo) return;
     fetch(ARCHIVO, { method: "HEAD" })
       .then((r) => { if (r.ok && String(r.headers.get("content-type") || "").startsWith("audio")) setCancion(ARCHIVO); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setRevisado(true));
   }, [activo]);
 
   // El volumen pasa por un control de ganancia (funciona también en iPhone, donde el
@@ -117,7 +129,8 @@ export default function MusicaNavidad() {
     else if (a.mp3) a.mp3.volume = n / 100;
   };
 
-  const iniciar = () => {
+  // Devuelve true si quedó sonando; false si el navegador todavía no lo permite
+  const iniciar = async () => {
     const a = audio.current;
     if (cancion) {
       if (!a.mp3) {
@@ -129,13 +142,20 @@ export default function MusicaNavidad() {
           a.mp3.volume = volRef.current / 100;
         }
       }
-      a.ctx?.resume?.();
-      a.mp3.play().then(() => setSonando(true)).catch(() => setSonando(false));
-      return;
+      // play() y resume() se piden en el mismo toque; después se espera a que ambos respondan
+      const permiso = a.ctx?.resume?.()?.catch?.(() => {});
+      try { await a.mp3.play(); } catch { setSonando(false); return false; }
+      await Promise.race([permiso, new Promise((r) => setTimeout(r, 250))]);
+      if (a.ctx && a.ctx.state !== "running") { a.mp3.pause(); return false; }
+      setSonando(true);
+      return true;
     }
-    if (!asegurarCtx()) return;
-    a.ctx.resume?.();
-    if (a.timer) return;
+    if (!asegurarCtx()) return false;
+    // Sin permiso del navegador, resume() se queda esperando: no se espera más de un momento
+    const ctx = a.ctx;
+    await Promise.race([ctx.resume?.()?.catch?.(() => {}), new Promise((r) => setTimeout(r, 250))]);
+    if (a.ctx !== ctx || ctx.state !== "running") return false;
+    if (a.timer) return true;
     a.siguiente = a.ctx.currentTime + 0.1;
     const ciclo = () => {
       // Se programa la siguiente vuelta un poco antes de que termine la actual
@@ -144,6 +164,7 @@ export default function MusicaNavidad() {
     };
     ciclo();
     setSonando(true);
+    return true;
   };
 
   const detener = () => {
@@ -162,20 +183,21 @@ export default function MusicaNavidad() {
     setSonando(false);
   };
 
-  // Empieza con el primer toque en la página (los navegadores no permiten sonido antes)
+  // Intenta sonar al entrar; si el navegador no deja, lo hace con el primer toque en la página
   useEffect(() => {
-    if (!activo || silencio) return undefined;
-    const alTocar = (e) => {
-      if (e.target?.closest?.(".musica-nav")) return;
-      quitar();
-      iniciar();
-    };
-    const eventos = ["pointerdown", "keydown", "touchstart"];
+    if (!activo || silencio || !revisado) return undefined;
+    const eventos = ["click", "pointerup", "touchend", "keydown"];
     const quitar = () => eventos.forEach((ev) => window.removeEventListener(ev, alTocar));
+    const probar = () => iniciar().then((ok) => { if (ok) quitar(); });
+    function alTocar(e) {
+      if (e.target?.closest?.(".musica-nav")) return;
+      probar();
+    }
     eventos.forEach((ev) => window.addEventListener(ev, alTocar, { passive: true }));
+    probar();
     return quitar;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activo, silencio, cancion]);
+  }, [activo, silencio, revisado]);
 
   useEffect(() => () => {
     const a = audio.current;
@@ -187,6 +209,12 @@ export default function MusicaNavidad() {
   if (!activo) return null;
 
   const alternar = () => {
+    if (sonando && !abierta) {
+      // Con la barra escondida, el primer toque solo la muestra
+      setAbierta(true);
+      return;
+    }
+    setAbierta(true);
     if (sonando) {
       detener();
       setSilencio(true);
@@ -206,21 +234,30 @@ export default function MusicaNavidad() {
         .musica-nav-vol { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; color: #991b1b; font-size: 1rem; }
         .musica-nav-vol input { width: 110px; accent-color: #dc2626; cursor: pointer; }
         .musica-nav-vol span { font-size: 12px; font-weight: 700; color: #475569; min-width: 32px; text-align: right; }
-        .musica-nav-btn { flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%;
+        .musica-nav-ondas { position: relative; display: flex; flex-shrink: 0; border-radius: 50%; }
+        .musica-nav-ondas > span { position: absolute; inset: 0; border-radius: 50%; border: 3px solid #f87171;
+          pointer-events: none; opacity: 0; animation: musicaOnda 2.1s ease-out infinite; }
+        .musica-nav-ondas > span:nth-of-type(2) { animation-delay: .7s; }
+        .musica-nav-ondas > span:nth-of-type(3) { animation-delay: 1.4s; }
+        @keyframes musicaOnda { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
+        .musica-nav-btn { position: relative; flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%;
           border: 2px solid rgba(255,255,255,.85); background: linear-gradient(135deg,#dc2626,#991b1b); color: #fff; font-size: 1.25rem;
           display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 8px 22px rgba(153,27,27,.4); }
         .musica-nav-btn.on i { animation: musicaLatido 1.1s ease-in-out infinite; }
         .musica-nav-btn:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
         @keyframes musicaLatido { 0%,100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(-8deg); } }
-        @media (prefers-reduced-motion: reduce) { .musica-nav-btn.on i { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .musica-nav-btn.on i, .musica-nav-ondas > span { animation: none; } }
       `}</style>
-      <div className="musica-nav">
-        <button type="button" className={`musica-nav-btn ${sonando ? "on" : ""}`} onClick={alternar}
-          title={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}
-          aria-label={sonando ? "Silenciar música navideña" : "Escuchar música navideña"}>
-          <i className={`bi ${sonando ? "bi-music-note-beamed" : "bi-volume-mute-fill"}`} />
-        </button>
-        {sonando && (
+      <div className="musica-nav" ref={cajaRef} onPointerEnter={(e) => { if (e.pointerType === "mouse") setAbierta(true); }}>
+        <span className="musica-nav-ondas">
+          {sonando && <><span /><span /><span /></>}
+          <button type="button" className={`musica-nav-btn ${sonando ? "on" : ""}`} onClick={alternar}
+            title={!sonando ? "Escuchar música navideña" : abierta ? "Silenciar música navideña" : "Volumen de la música"}
+            aria-label={!sonando ? "Escuchar música navideña" : abierta ? "Silenciar música navideña" : "Volumen de la música"}>
+            <i className={`bi ${sonando ? "bi-music-note-beamed" : "bi-volume-mute-fill"}`} />
+          </button>
+        </span>
+        {sonando && abierta && (
           <label className="musica-nav-vol" title="Volumen de la música">
             <i className={`bi ${volumen === 0 ? "bi-volume-off-fill" : volumen < 50 ? "bi-volume-down-fill" : "bi-volume-up-fill"}`} />
             <input type="range" min="0" max="100" step="5" value={volumen}
