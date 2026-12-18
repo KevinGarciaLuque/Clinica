@@ -207,7 +207,7 @@ function NotaItem({ n, onEditar, onEliminar, nombre }) {
 
 export default function HistorialConsultas({
   historias, docsPorHistoria = {}, detalle = {}, onCargarDetalle, nombreMedico, especialidadDe,
-  onAbrir, onEditar, onImprimir, onImprimirEco, onPdfReceta, enlaceDocumento, tiposDoc = [], vacio,
+  onAbrir, onEditar, onEliminar, onImprimir, onImprimirEco, onPdfReceta, enlaceDocumento, tiposDoc = [], vacio,
   diabetesPacienteId = null, educacionPacienteId = null,
   notas = [], onNuevaNota, onEditarNota, onEliminarNota, onImprimirNotas,
 }) {
@@ -410,6 +410,11 @@ export default function HistorialConsultas({
                     {onNuevaNota && (
                       <button type="button" className="hc-accion hc-evol" onClick={() => onNuevaNota(h)} title="Agregar nota de evolución (seguimiento)">
                         <i className="bi bi-journal-plus" /><span>Evolución</span>
+                      </button>
+                    )}
+                    {onEliminar && (
+                      <button type="button" className="hc-accion hc-eliminar" onClick={() => onEliminar(h)} title="Eliminar consulta" style={{ color: "#dc2626", borderColor: "#fecaca", background: "#fef2f2" }}>
+                        <i className="bi bi-trash" /><span>Eliminar</span>
                       </button>
                     )}
                     {Number(h.tiene_eco) === 1 && (

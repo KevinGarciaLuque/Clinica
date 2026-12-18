@@ -328,6 +328,48 @@ router.put("/:id", auth("MEDICO","ADMIN","SUPER_ADMIN"), async (req, res) => {
 });
 
 /**
+ * DELETE /api/historias/:id
+ * Eliminar una consulta. Solo el médico autor o un administrador.
+ * Las notas de evolución de esa consulta NO se borran: quedan como notas sueltas del paciente.
+ * Si la consulta ya tiene datos que dependen de ella (recetas, etc.) y la base la protege,
+ * se avisa con un mensaje claro y no se borra nada.
+ */
+router.delete("/:id", auth("MEDICO","ADMIN","SUPER_ADMIN"), async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const cid = clinicaOf(req);
+    const { id } = req.params;
+
+    const [[h]] = await conn.query(
+      "SELECT id, paciente_id, medico_id FROM historias_clinicas WHERE id=? AND clinica_id=?",
+      [id, cid]
+    );
+    if (!h) return res.status(404).json({ ok: false, msg: "Consulta no encontrada" });
+    if (await negarSiNoPuede(req, res, h.paciente_id)) return;
+    if (req.user.tipo === "MEDICO" && !req.user.super && h.medico_id !== req.user.id) {
+      return res.status(403).json({ ok: false, msg: "Solo el médico autor de la consulta puede eliminarla" });
+    }
+
+    await conn.beginTransaction();
+    // Las notas de evolución no tienen FK: se desvinculan para que no queden apuntando a una consulta inexistente
+    await conn.query("UPDATE notas_evolucion SET historia_id=NULL WHERE historia_id=? AND clinica_id=?", [id, cid])
+      .catch((e) => { if (e.code !== "ER_NO_SUCH_TABLE") throw e; });
+    await conn.query("DELETE FROM historias_clinicas WHERE id=? AND clinica_id=?", [id, cid]);
+    await conn.commit();
+
+    res.json({ ok: true });
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    if (e.code === "ER_ROW_IS_REFERENCED_2" || e.errno === 1451) {
+      return res.status(409).json({ ok: false, msg: "Esta consulta ya tiene recetas, órdenes u otros registros asociados y no se puede eliminar." });
+    }
+    res.status(500).json({ ok: false, msg: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+/**
  * POST /api/historias/:id/firmar
  * Firmar (finalizar) la historia clínica
  */

@@ -634,4 +634,14 @@ module.exports = [
     importante: false,
     modulos: ["consulta"],
   },
+  {
+    clave: "eliminar-consulta",
+    version: "1.75",
+    titulo: "Eliminar una consulta del historial",
+    descripcion: "En Historial Clínico del paciente, cada consulta tiene ahora el botón «Eliminar». Antes de borrarla se pide confirmación. Las notas de evolución no se borran.",
+    icono: "bi-trash",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["consulta"],
+  },
 ];

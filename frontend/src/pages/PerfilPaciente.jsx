@@ -202,6 +202,8 @@ export default function PerfilPaciente() {
 
   // Modal confirmación eliminar documento
   const [docAEliminar, setDocAEliminar] = useState(null);
+  const [consultaAEliminar, setConsultaAEliminar] = useState(null);
+  const [eliminandoConsulta, setEliminandoConsulta] = useState(false);
   const [docViewer, setDocViewer] = useState(null); // doc a visualizar en modal
   const [feedbackModal, setFeedbackModal] = useState({
     open: false, type: "info", title: "", message: "", showCancel: false,
@@ -235,6 +237,22 @@ export default function PerfilPaciente() {
       .then((r) => setNotasEvol(r.data.data || [])).catch(() => setNotasEvol([]));
   }, [id]);
   useEffect(() => { cargarNotasEvol(); }, [cargarNotasEvol]);
+  const eliminarConsulta = async () => {
+    if (!consultaAEliminar) return;
+    setEliminandoConsulta(true);
+    try {
+      await api.delete(`/historias/${consultaAEliminar.id}`);
+      setConsultaAEliminar(null);
+      showFeedback({ type: "success", title: "Consulta eliminada", message: "La consulta ya no aparece en el historial." });
+      await cargarTodo();
+      cargarNotasEvol();
+    } catch (e) {
+      setConsultaAEliminar(null);
+      showFeedback({ type: "error", title: "No se pudo eliminar", message: e?.response?.data?.msg || "Intente de nuevo" });
+    } finally {
+      setEliminandoConsulta(false);
+    }
+  };
   const eliminarNotaEvol = async (n) => {
     if (!window.confirm("¿Eliminar esta nota de evolución?")) return;
     try { await api.delete(`/notas-evolucion/${n.id}`); cargarNotasEvol(); }
@@ -1794,6 +1812,7 @@ export default function PerfilPaciente() {
               notas={notasEvol}
               onNuevaNota={puedeNotas ? (h) => setModalNota({ historiaId: h.id, nota: null }) : undefined}
               onEditarNota={puedeNotas ? (n) => setModalNota({ historiaId: n.historia_id, nota: n }) : undefined}
+              onEliminar={["MEDICO", "ADMIN", "SUPER_ADMIN"].includes(user?.tipo) ? setConsultaAEliminar : undefined}
               onEliminarNota={puedeNotas ? eliminarNotaEvol : undefined}
               onImprimirNotas={(h, lista) => imprimirHojaEvolucion({ paciente, consulta: h, notas: lista })}
               tiposDoc={TIPOS_DOC}
@@ -2480,6 +2499,39 @@ export default function PerfilPaciente() {
           </div>
         );
       })()}
+
+      {/* Modal confirmar eliminación de consulta */}
+      {consultaAEliminar && (
+        <div className="modal fade show d-block" style={{ backgroundColor: "rgba(0,0,0,0.5)", zIndex: 2200 }} tabIndex="-1">
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content">
+              <div className="modal-header border-0 pb-0">
+                <h5 className="modal-title">
+                  <i className="bi bi-exclamation-triangle text-danger me-2" />Eliminar consulta
+                </h5>
+                <button type="button" className="btn-close" disabled={eliminandoConsulta} onClick={() => setConsultaAEliminar(null)} />
+              </div>
+              <div className="modal-body">
+                <p className="mb-1">¿Seguro que deseas eliminar esta consulta?</p>
+                <div className="bg-light rounded p-2 mt-2">
+                  <small className="text-muted">Fecha: </small>
+                  <span className="fw-semibold">{consultaAEliminar.creado_en ? new Date(consultaAEliminar.creado_en).toLocaleString() : "—"}</span>
+                  <br />
+                  <small className="text-muted">Estado: </small>
+                  <span className="fw-semibold">{consultaAEliminar.estado === "FIRMADA" ? "Firmada" : "Borrador"}</span>
+                </div>
+                <p className="text-danger small mt-2 mb-0">Esta acción no se puede deshacer. Las notas de evolución no se borran.</p>
+              </div>
+              <div className="modal-footer border-0 pt-0">
+                <button className="btn btn-outline-secondary" disabled={eliminandoConsulta} onClick={() => setConsultaAEliminar(null)}>Cancelar</button>
+                <button className="btn btn-danger" disabled={eliminandoConsulta} onClick={eliminarConsulta}>
+                  <i className="bi bi-trash me-1" />{eliminandoConsulta ? "Eliminando..." : "Sí, eliminar"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal confirmar eliminación de documento */}
       {docAEliminar && (
