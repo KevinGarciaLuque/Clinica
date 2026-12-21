@@ -72,3 +72,31 @@ export function imprimirHojaEvolucion({ paciente, consulta, notas }) {
   w.document.open(); w.document.write(html); w.document.close();
   return true;
 }
+
+/**
+ * Sección «Notas de evolución» para la impresión de una consulta
+ * (las notas de seguimiento unidas a esa consulta, en orden de fecha).
+ */
+export function htmlNotasEvolucion(notas = []) {
+  if (!notas.length) return "";
+  const filas = [...notas].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).map((n) => {
+    const sig = textoSignos(n.signos);
+    return `<div style="border-left:3px solid #14b8a6;padding:6px 10px;margin-bottom:8px;page-break-inside:avoid">
+      <div style="font-size:12px;margin-bottom:3px"><b>${dayjs(n.fecha).format("DD/MM/YYYY h:mm A")}</b>
+        <span style="color:#666"> · ${esc(nombreMedico(n))}</span></div>
+      ${sig.length ? `<div style="font-size:12px;color:#334155;margin-bottom:3px">${esc(sig.join(" · "))}</div>` : ""}
+      <p style="white-space:pre-wrap;margin:0">${esc(n.evolucion)}</p>
+      ${n.indicaciones ? `<p style="white-space:pre-wrap;margin:4px 0 0"><b>Indicaciones:</b> ${esc(n.indicaciones)}</p>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="section"><div class="section-title">Notas de evolución</div>${filas}</div>`;
+}
+
+/** Notas de evolución de una consulta (para imprimirla); vacío si no se pueden cargar */
+export async function notasDeConsulta(api, pacienteId, historiaId) {
+  if (!pacienteId || !historiaId) return [];
+  try {
+    const r = await api.get("/notas-evolucion", { params: { paciente_id: pacienteId } });
+    return (r.data.data || []).filter((n) => Number(n.historia_id) === Number(historiaId));
+  } catch { return []; }
+}

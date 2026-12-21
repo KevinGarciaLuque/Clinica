@@ -38,7 +38,7 @@ import TarjetaDiabetes from "../components/TarjetaDiabetes";
 import EsteticaPaciente from "../components/EsteticaPaciente";
 import MedicosPaciente from "../components/MedicosPaciente";
 import NotaEvolucionModal from "../components/NotaEvolucionModal";
-import { imprimirHojaEvolucion } from "../utils/hojaEvolucion";
+import { imprimirHojaEvolucion, htmlNotasEvolucion, notasDeConsulta } from "../utils/hojaEvolucion";
 import { htmlEstetica, htmlDerma } from "../utils/impresionConsulta";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000");
@@ -432,6 +432,7 @@ export default function PerfilPaciente() {
     const alergiasHtml = alergias.length > 0
       ? `<div class="alergias">⚠ Alergias: ${alergias.map(a => `${a.agente} (${a.severidad})`).join(" | ")}</div>`
       : "";
+    const notasHtml = htmlNotasEvolucion(await notasDeConsulta(api, det.paciente_id || h.paciente_id || id, det.id || h.id));
     const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -492,7 +493,7 @@ export default function PerfilPaciente() {
   ${det.examen_fisico ? `<div class="section"><div class="section-title">Examen Físico</div><pre>${det.examen_fisico}</pre></div>` : ""}
   ${det.plan ? `<div class="section"><div class="section-title">Plan de tratamiento</div><pre>${det.plan}</pre></div>` : ""}
   ${htmlDerma(det.datos_derma)}${htmlEstetica(det.estetica)}
-  ${prescHtml}${estudiosHtml}
+  ${prescHtml}${estudiosHtml}${notasHtml}
   <div class="firma">
     <div class="firma-box">
       ${det.firma_digital_url

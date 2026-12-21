@@ -11,6 +11,7 @@ import { tituloMedicoActivo, nombreMedico } from "../utils/medico";
 import AntecedentesClinico from "../components/AntecedentesClinico";
 import HistorialPsicologico from "../components/HistorialPsicologico";
 import { useAuth } from "../auth/AuthContext";
+import { htmlNotasEvolucion, notasDeConsulta } from "../utils/hojaEvolucion";
 import { fechaLocal } from "../utils/fechaNacimiento";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000");
@@ -159,6 +160,7 @@ export default function HistoriaClinica() {
       ? `<div class="alergias">⚠ Alergias: ${alergias.map(a => `${a.agente} (${a.severidad})`).join(" | ")}</div>`
       : "";
 
+    const notasHtml = htmlNotasEvolucion(await notasDeConsulta(api, det.paciente_id || h.paciente_id, det.id || h.id));
     const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -244,6 +246,7 @@ export default function HistoriaClinica() {
 
   ${prescHtml}
   ${estudiosHtml}
+  ${notasHtml}
 
   <div class="firma">
     <div class="firma-box">
