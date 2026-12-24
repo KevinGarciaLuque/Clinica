@@ -42,11 +42,11 @@ export default function NotaEvolucionModal({ pacienteId, historias = [], histori
     let r;
     try {
       r = editando
-        ? await api.put(`/notas-evolucion/${nota.id}`, body)
+        ? await api.put(`/notas-evolucion/${nota.id}`, body, { timeout: 45000 })
         : await api.post("/notas-evolucion", {
           ...body, paciente_id: Number(pacienteId),
           ...(citaHoy ? { cita_id: citaHoy.id, completar_cita: completarCita } : {}),
-        });
+        }, { timeout: 45000 });
     } catch (e) {
       setError(motivoError(e));
       return;
@@ -61,7 +61,9 @@ export default function NotaEvolucionModal({ pacienteId, historias = [], histori
     const status = e?.response?.status;
     const msg = e?.response?.data?.msg;
     if (msg && status < 500) return msg;
-    const causa = !status
+    const causa = e?.code === "ECONNABORTED"
+      ? "El servidor tardó demasiado en responder."
+      : !status
       ? "No hubo respuesta del servidor. Revise su conexión a internet."
       : `El servidor tuvo un problema (error ${status}${msg ? `: ${msg}` : ""}).`;
     const aviso = editando

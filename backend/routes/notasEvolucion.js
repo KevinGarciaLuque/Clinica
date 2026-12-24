@@ -16,12 +16,16 @@ const LEER     = ["ADMIN", "MEDICO", "PSICOLOGO", "ENFERMERA", "RECEPCIONISTA", 
 const ESCRIBIR = ["ADMIN", "MEDICO", "PSICOLOGO", "SUPER_ADMIN"];
 const clinicaDe = (req) => (req.user.super ? req.tenant?.clinica_id : req.user.clinica_id);
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}(T| )\d{2}:\d{2}(:\d{2})?$/;
+// Consultas con tiempo máximo: si la base no responde, se avisa en vez de quedar «Guardando…»
+const q = (sql, params, ms = 15000) => pool.query({ sql, timeout: ms }, params);
 const VITALES = ["pa", "fc", "fr", "temp", "spo2", "peso", "talla"];
 
 let tabla = null;
 function asegurarTabla() {
   if (!tabla) {
-    tabla = pool.query(`
+    // Primero se pregunta si ya existe (no toma bloqueos); solo si falta se crea
+    tabla = pool.query({ sql: "SHOW TABLES LIKE 'notas_evolucion'", timeout: 10000 })
+      .then(([t]) => (t.length ? null : pool.query(`
       CREATE TABLE IF NOT EXISTS notas_evolucion (
         id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         clinica_id  INT UNSIGNED NOT NULL,
@@ -39,7 +43,8 @@ function asegurarTabla() {
         INDEX idx_ne_historia (historia_id),
         INDEX idx_ne_clinica (clinica_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-    `).catch((e) => { tabla = null; throw e; });
+    `)))
+      .catch((e) => { tabla = null; throw e; });
   }
   return tabla;
 }
@@ -86,14 +91,14 @@ router.get("/", auth(...LEER), async (req, res) => {
 
 // Valida paciente / consulta / cita de la clínica
 async function validar(cid, { paciente_id, historia_id, cita_id }) {
-  const [[p]] = await pool.query("SELECT id FROM pacientes WHERE id=? AND clinica_id=?", [paciente_id, cid]);
+  const [[p]] = await q("SELECT id FROM pacientes WHERE id=? AND clinica_id=?", [paciente_id, cid]);
   if (!p) return "Paciente no encontrado";
   if (historia_id) {
-    const [[h]] = await pool.query("SELECT id FROM historias_clinicas WHERE id=? AND clinica_id=? AND paciente_id=?", [historia_id, cid, paciente_id]);
+    const [[h]] = await q("SELECT id FROM historias_clinicas WHERE id=? AND clinica_id=? AND paciente_id=?", [historia_id, cid, paciente_id]);
     if (!h) return "La consulta elegida no es de este paciente";
   }
   if (cita_id) {
-    const [[c]] = await pool.query("SELECT id FROM citas WHERE id=? AND clinica_id=? AND paciente_id=?", [cita_id, cid, paciente_id]);
+    const [[c]] = await q("SELECT id FROM citas WHERE id=? AND clinica_id=? AND paciente_id=?", [cita_id, cid, paciente_id]);
     if (!c) return "La cita no es de este paciente";
   }
   return null;
@@ -101,7 +106,11 @@ async function validar(cid, { paciente_id, historia_id, cita_id }) {
 
 // POST /api/notas-evolucion  { paciente_id, historia_id?, cita_id?, fecha, evolucion, indicaciones?, signos?, completar_cita? }
 router.post("/", auth(...ESCRIBIR), async (req, res) => {
+  const t0 = Date.now();
+  let paso = "inicio";
+  const marca = (p) => { paso = p; };
   try {
+    marca("tabla");
     await asegurarTabla();
     const cid = clinicaDe(req);
     const paciente_id = Number(req.body.paciente_id);
@@ -112,25 +121,35 @@ router.post("/", auth(...ESCRIBIR), async (req, res) => {
     if (!cid || !paciente_id) return res.status(400).json({ ok: false, msg: "Falta el paciente" });
     if (!evolucion) return res.status(400).json({ ok: false, msg: "Escriba cómo evoluciona el paciente" });
     if (!FECHA_RE.test(fecha)) return res.status(400).json({ ok: false, msg: "Fecha inválida" });
+    marca("acceso");
     if (await negarSiNoPuede(req, res, paciente_id)) return;
+    marca("validar");
     const err = await validar(cid, { paciente_id, historia_id, cita_id });
     if (err) return res.status(400).json({ ok: false, msg: err });
 
-    const [r] = await pool.query(
+    marca("guardar");
+    const [r] = await q(
       `INSERT INTO notas_evolucion (clinica_id, paciente_id, historia_id, cita_id, medico_id, fecha, evolucion, indicaciones, signos)
        VALUES (?,?,?,?,?,?,?,?,?)`,
       [cid, paciente_id, historia_id, cita_id, req.user.id, fecha.replace("T", " "), evolucion.slice(0, 20000),
        String(req.body.indicaciones || "").trim().slice(0, 10000) || null, limpiarSignos(req.body.signos)]);
 
-    // Cita de seguimiento atendida con esta nota
-    if (cita_id && req.body.completar_cita) {
-      await pool.query(
-        "UPDATE citas SET estado='COMPLETADA' WHERE id=? AND clinica_id=? AND estado IN ('PENDIENTE','CONFIRMADA','EN_ESPERA','EN_ATENCION')",
-        [cita_id, cid]).catch(() => {});
-    }
-    const [[nota]] = await pool.query(`${SELECT} WHERE n.id = ?`, [r.insertId]);
+    marca("leer");
+    const [[nota]] = await q(`${SELECT} WHERE n.id = ?`, [r.insertId]);
     res.json({ ok: true, data: leerFila(nota) });
-  } catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
+    if (Date.now() - t0 > 3000) console.warn(`[notas-evolucion] guardar tardó ${Date.now() - t0} ms`);
+
+    // Cita de seguimiento atendida: después de responder, para que nunca detenga el guardado
+    if (cita_id && req.body.completar_cita) {
+      q("UPDATE citas SET estado='COMPLETADA' WHERE id=? AND clinica_id=? AND estado IN ('PENDIENTE','CONFIRMADA','EN_ESPERA','EN_ATENCION')",
+        [cita_id, cid], 20000)
+        .catch((e) => console.warn(`[notas-evolucion] no se pudo completar la cita ${cita_id}:`, e.message));
+    }
+  } catch (e) {
+    console.error(`[notas-evolucion] error al guardar (paso: ${paso}, ${Date.now() - t0} ms):`, e.message);
+    const tiempo = /timeout|timed out/i.test(e.message || "");
+    if (!res.headersSent) res.status(500).json({ ok: false, paso, msg: tiempo ? `La base de datos no respondió a tiempo (paso: ${paso}). Intente de nuevo en un momento.` : e.message });
+  }
 });
 
 async function notaEditable(req, res) {
