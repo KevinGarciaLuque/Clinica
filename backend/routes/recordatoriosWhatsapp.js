@@ -94,19 +94,54 @@ const SELECT_CITAS =
    LEFT JOIN cita_enlaces e ON e.cita_id = c.id
    LEFT JOIN whatsapp_recordatorios_manuales w ON w.cita_id = c.id`;
 
+/**
+ * Exámenes que el médico le pidió al paciente y aún no se han recibido (de los últimos 6 meses).
+ * @returns {Map<pacienteId, string[]>}
+ */
+async function examenesPendientes(clinicaId, pacienteIds) {
+  const mapa = new Map();
+  if (!pacienteIds.length) return mapa;
+  try {
+    const [rows] = await pool.query(
+      `SELECT paciente_id, descripcion FROM estudios_solicitudes
+       WHERE clinica_id = ? AND paciente_id IN (?) AND estado IN ('SOLICITADO','EN_PROCESO')
+         AND creado_en >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+       ORDER BY creado_en ASC`,
+      [clinicaId, pacienteIds]
+    );
+    for (const r of rows) {
+      const lista = mapa.get(r.paciente_id) || [];
+      // Una línea por examen (el médico suele escribir uno por renglón o separados por comas)
+      for (const parte of String(r.descripcion || "").split(/\r?\n|;/)) {
+        const t = parte.replace(/^\s*(?:[-•*]+|\d+[.)])\s*/, "").trim();
+        if (t && !lista.includes(t)) lista.push(t.length > 120 ? `${t.slice(0, 117)}…` : t);
+      }
+      mapa.set(r.paciente_id, lista.slice(0, 8));
+    }
+  } catch { /* la clínica no usa estudios */ }
+  return mapa;
+}
+
 const diaLargo = (fecha) =>
   new Date(`${fecha}T12:00:00Z`).toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 /** Mensaje del recordatorio y enlace wa.me de una cita */
-async function armarRecordatorio(c, clinica, plantilla, esVideo) {
+async function armarRecordatorio(c, clinica, plantilla, esVideo, examenes = []) {
   const [h, m] = c.inicio.slice(11, 16).split(":").map(Number);
   const hora = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
   const medico = `${tituloMedico(c.med_sexo, { tipo: c.med_tipo })}${c.med_nombres} ${c.med_apellidos}`.trim();
   const enlace = await enlaceCita(c.id);
+  const textoExamenes = examenes.map((e) => `• ${e}`).join("\n");
+  const usaVariable = String(plantilla || "").includes("{examenes}");
   let mensaje = rellenar(plantilla, {
     nombre: String(c.nombres || "").split(" ")[0], paciente: `${c.nombres} ${c.apellidos}`.trim(),
     clinica: clinica?.nombre || "la clínica", medico, fecha: diaLargo(c.inicio.slice(0, 10)), hora, enlace_cita: enlace || "",
+    examenes: textoExamenes,
   });
+  // Exámenes pendientes: si la plantilla no los pone con {examenes}, se agregan solos
+  if (examenes.length && !usaVariable) {
+    mensaje += `\n\n🧪 *Recuerde presentar sus exámenes pendientes:*\n${textoExamenes}`;
+  }
   if (esVideo && enlace) {
     mensaje += `\n\n📹 *Es una videoconsulta:* a la hora de su cita entre desde el mismo enlace y toque «Entrar a la videoconsulta». No necesita instalar nada.`;
   }
@@ -132,7 +167,8 @@ router.get("/cita/:citaId", auth(...ROLES), async (req, res) => {
     if (puedeEnviar && ESTADOS_ACTIVOS.includes(c.estado)) {
       const [[clinica]] = await pool.query("SELECT nombre, pais FROM clinicas WHERE id = ?", [clinicaId]);
       const conVideo = await citasConVideo([c.id]);
-      ({ whatsapp } = await armarRecordatorio(c, clinica, (await plantillaClinica(clinicaId)) || MENSAJE_BASE, conVideo.has(c.id)));
+      const exs = (await examenesPendientes(clinicaId, [c.paciente_id])).get(c.paciente_id) || [];
+      ({ whatsapp } = await armarRecordatorio(c, clinica, (await plantillaClinica(clinicaId)) || MENSAJE_BASE, conVideo.has(c.id), exs));
     }
     res.json({ ok: true, data: {
       estado: c.estado, respuesta: c.respuesta || null, respuesta_ts: c.respuesta_ts || null,
@@ -167,9 +203,11 @@ router.get("/", auth(...ROLES), conPago, async (req, res) => {
     const dia = diaLargo(fecha);
 
     const conVideo = await citasConVideo(citas.map((c) => c.id));
+    const pendientesEx = await examenesPendientes(clinicaId, [...new Set(citas.map((c) => c.paciente_id))]);
     const data = [];
     for (const c of citas) {
-      const { hora, medico, mensaje, whatsapp } = await armarRecordatorio(c, clinica, plantilla, conVideo.has(c.id));
+      const examenes = pendientesEx.get(c.paciente_id) || [];
+      const { hora, medico, mensaje, whatsapp } = await armarRecordatorio(c, clinica, plantilla, conVideo.has(c.id), examenes);
       data.push({
         cita_id: c.id, inicio: c.inicio, hora, es_video: conVideo.has(c.id), estado: c.estado, tipo_consulta: c.tipo_consulta,
         paciente_id: c.paciente_id, paciente: `${c.nombres} ${c.apellidos}`.trim(), telefono: c.telefono || null,
@@ -177,6 +215,7 @@ router.get("/", auth(...ROLES), conPago, async (req, res) => {
         respuesta_en: c.respuesta_en, enviado_en: c.enviado_en || null, veces: c.veces || 0,
         whatsapp,
         mensaje,
+        examenes,
       });
     }
     res.json({ ok: true, fecha, dia, data, soy_medico: ["MEDICO", "PSICOLOGO"].includes(req.user.tipo) });

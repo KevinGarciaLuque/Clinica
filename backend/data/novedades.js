@@ -653,4 +653,14 @@ module.exports = [
     audiencia: "TODOS",
     importante: false,
   },
+  {
+    clave: "recordatorio-whatsapp-examenes",
+    version: "1.77",
+    titulo: "El recordatorio por WhatsApp avisa los exámenes pendientes",
+    descripcion: "En Citas → Recordatorios, si el paciente tiene exámenes pedidos que aún no entrega, el mensaje de WhatsApp le recuerda cuáles debe presentar y en la lista aparece «exámenes pendientes».",
+    icono: "bi-clipboard2-pulse",
+    audiencia: "TODOS",
+    importante: false,
+    modulos: ["whatsapp_recordatorios"],
+  },
 ];

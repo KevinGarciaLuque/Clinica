@@ -150,6 +150,12 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
                         </div>
                         <div className="d-flex flex-wrap gap-1 mt-1 align-items-center">
                           <Respuesta c={c} />
+                          {c.examenes?.length > 0 && (
+                            <span className="badge rounded-pill" style={{ background: "#fef3c7", color: "#92400e", fontSize: ".7rem" }}
+                              title={c.examenes.join("\n")}>
+                              <i className="bi bi-clipboard2-pulse me-1" />{c.examenes.length === 1 ? "1 examen pendiente" : `${c.examenes.length} exámenes pendientes`}
+                            </span>
+                          )}
                           {c.enviado_en && (
                             <span className="text-muted" style={{ fontSize: ".72rem" }}>
                               <i className="bi bi-check2-all me-1 text-success" />Enviado {horaCorta(c.enviado_en)}{c.veces > 1 ? ` (${c.veces} veces)` : ""}
