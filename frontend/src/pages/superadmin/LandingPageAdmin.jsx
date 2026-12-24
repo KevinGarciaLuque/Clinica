@@ -1182,6 +1182,7 @@ function TabPagos() {
     precio_avanzado_semestral: "", precio_avanzado_anual: "",
     precio_empresarial_semestral: "", precio_empresarial_anual: "",
     recargo_dos_pagos_pct: "",
+    empresarial_cotizar: false,
   });
   const [cargando, setCargando]   = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -1216,6 +1217,7 @@ function TabPagos() {
             next[`precio_${n.id}_anual`]     = d[`precio_${n.id}_anual`] ?? "";
           }
           next.recargo_dos_pagos_pct = d.recargo_dos_pagos_pct ?? "";
+          next.empresarial_cotizar = !!d.empresarial_cotizar;
           return next;
         });
       })
@@ -1312,6 +1314,15 @@ function TabPagos() {
               <div className="col-md-3 pt-md-4">
                 <span className="badge bg-secondary-subtle text-secondary-emphasis">{n.label}</span>
                 {ahorro ? <span className="badge bg-success-subtle text-success-emphasis ms-1">Anual ahorra {ahorro}%</span> : null}
+                {n.id === "empresarial" && (
+                  <div className="form-check form-switch mt-2">
+                    <input className="form-check-input" type="checkbox" id="empresarialCotizar"
+                           checked={!!form.empresarial_cotizar} onChange={e => set("empresarial_cotizar", e.target.checked)} />
+                    <label className="form-check-label small" htmlFor="empresarialCotizar">
+                      Mostrar <strong>«Cotizar»</strong> en la página en vez del precio
+                    </label>
+                  </div>
+                )}
               </div>
               {Object.entries(MESES_PERIODO).map(([pl, meses]) => (
                 <div key={pl} className="col-md-4">

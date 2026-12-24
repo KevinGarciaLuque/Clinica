@@ -64,6 +64,10 @@ async function asegurarRecargos(pool) {
       await pool.query(`ALTER TABLE config_pagos ADD COLUMN recargo_${f}_pct DECIMAL(5,2) NULL`);
     }
   }
+  // Plan Empresarial: mostrar «Cotizar» en la página pública en vez del precio
+  if (!cols.some((c) => c.Field === "empresarial_cotizar")) {
+    await pool.query("ALTER TABLE config_pagos ADD COLUMN empresarial_cotizar TINYINT(1) NULL");
+  }
   recargosOk = true;
 }
 

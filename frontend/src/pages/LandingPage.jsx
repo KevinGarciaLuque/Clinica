@@ -216,6 +216,10 @@ export default function LandingPage({ hero3d = false }) {
 
   const precioPlan = (planId) => {
     const nivel = NIVEL_POR_PLAN[planId];
+    // Empresarial a la medida: en vez del precio se invita a cotizar
+    if (nivel === "empresarial" && pagos?.empresarial_cotizar) {
+      return { cotizar: true, precio: "A tu medida", duracion: "", ahorroPct: null };
+    }
     const semestral = pagos?.[`precio_${nivel}_semestral`];
     const anual = pagos?.[`precio_${nivel}_anual`];
     const total = periodo === "anual" ? anual : semestral;
@@ -234,7 +238,9 @@ export default function LandingPage({ hero3d = false }) {
     return {
       precio: `${formatearPrecio(porMes)}/mes`,
       antes,
-      duracion: `${formatearPrecio(total)} facturado ${periodo === "anual" ? "anualmente" : "cada 6 meses"}`,
+      duracion: periodo === "anual" ? "Total anual" : "Total semestral",
+      total: formatearPrecio(total),
+      detallePeriodo: periodo === "anual" ? "un pago por 12 meses" : "un pago por 6 meses",
       ahorroPct: ahorroPct > 0 ? ahorroPct : null,
     };
   };
@@ -943,9 +949,32 @@ export default function LandingPage({ hero3d = false }) {
                     Antes <span style={{ textDecoration: "line-through" }}>{plan.antes}</span>
                   </div>
                 )}
-                <div style={{ fontSize: 13, color: "#94a3b8", marginBottom: 8, marginTop: 4 }}>
-                  {plan.duracion}
-                </div>
+                {plan.cotizar ? (
+                  <div style={{
+                    marginTop: 10, marginBottom: 12, padding: "10px 12px", borderRadius: 12,
+                    background: `${plan.color}14`, border: `1.5px solid ${plan.color}55`,
+                    display: "flex", alignItems: "center", gap: 10,
+                  }}>
+                    <i className="bi bi-chat-square-text-fill" style={{ fontSize: 20, color: plan.color, flexShrink: 0 }} />
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", lineHeight: 1.35 }}>
+                      Cotiza tu centro médico o consultorio
+                      <div style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>Precio según usuarios, sucursales y módulos</div>
+                    </div>
+                  </div>
+                ) : plan.total ? (
+                  <div style={{
+                    marginTop: 10, marginBottom: 12, padding: "9px 12px", borderRadius: 12,
+                    background: `${plan.color}14`, border: `1.5px solid ${plan.color}55`,
+                    display: "flex", alignItems: "center", gap: 10,
+                  }}>
+                    <i className="bi bi-calendar-check-fill" style={{ fontSize: 22, color: plan.color, flexShrink: 0 }} />
+                    <div style={{ lineHeight: 1.25 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: plan.color, textTransform: "uppercase", letterSpacing: ".4px" }}>{plan.duracion}</div>
+                      <div style={{ fontSize: 18, fontWeight: 900, color: "#0f172a" }}>{plan.total}</div>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "#64748b" }}>{plan.detallePeriodo}</div>
+                    </div>
+                  </div>
+                ) : <div style={{ marginBottom: 8 }} />}
                 {plan.subtitulo && (
                   <div style={{ fontSize: 12, color: "#64748b", marginBottom: 18, lineHeight: 1.5, background: `${plan.color}0d`, borderRadius: 8, padding: "6px 10px" }}>
                     {plan.subtitulo}
@@ -959,7 +988,34 @@ export default function LandingPage({ hero3d = false }) {
                     </li>
                   ))}
                 </ul>
-                {plan.precio !== "Consultar" ? (
+                {plan.cotizar ? (
+                  whatsapp ? (
+                    <a
+                      href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hola, quiero cotizar el plan ${plan.label} de ${nombre} para mi centro médico / consultorio`)}`}
+                      target="_blank" rel="noopener noreferrer"
+                      style={{
+                        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                        textDecoration: "none", background: plan.color, color: "#fff",
+                        border: `2px solid ${plan.color}`, borderRadius: 12, padding: "13px 0",
+                        fontWeight: 700, fontSize: 14.5,
+                        boxShadow: `0 8px 22px -8px rgba(${hexToRgb(plan.color)},.6)`,
+                      }}
+                    >
+                      <i className="bi bi-whatsapp" />Cotizar ahora
+                    </a>
+                  ) : (
+                    <button
+                      onClick={() => scrollTo("contacto")}
+                      style={{
+                        width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                        background: plan.color, color: "#fff", border: `2px solid ${plan.color}`,
+                        borderRadius: 12, padding: "13px 0", fontWeight: 700, fontSize: 14.5, cursor: "pointer",
+                      }}
+                    >
+                      <i className="bi bi-chat-dots-fill" />Cotizar ahora
+                    </button>
+                  )
+                ) : plan.precio !== "Consultar" ? (
                   <>
                     {/* CTA primario: compra autoservicio */}
                     <a

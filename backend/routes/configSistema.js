@@ -167,6 +167,7 @@ router.get("/pagos", async (req, res) => {
     const [[row]] = await pool.query("SELECT * FROM config_pagos WHERE id=1 LIMIT 1");
     const precios = {};
     for (const campo of [...PRECIOS_CAMPOS, ...RECARGOS_CAMPOS]) precios[campo] = row?.[campo] ?? null;
+    precios.empresarial_cotizar = Number(row?.empresarial_cotizar) === 1;
     res.json({
       ok: true,
       data: {
@@ -188,6 +189,7 @@ router.get("/pagos-completo", auth("SUPER_ADMIN"), async (req, res) => {
     const [[row]] = await pool.query("SELECT * FROM config_pagos WHERE id=1 LIMIT 1");
     const precios = {};
     for (const campo of [...PRECIOS_CAMPOS, ...RECARGOS_CAMPOS]) precios[campo] = row?.[campo] ?? null;
+    precios.empresarial_cotizar = Number(row?.empresarial_cotizar) === 1;
     res.json({
       ok: true,
       data: {
@@ -226,6 +228,9 @@ router.put("/pagos", auth("SUPER_ADMIN"), async (req, res) => {
     await asegurarRecargos(pool).catch(() => {});
     const recargos = RECARGOS_CAMPOS.map((c) => { const v = req.body[c]; return v === "" || v == null ? null : Math.max(0, Number(v)); });
     await pool.query(`UPDATE config_pagos SET ${RECARGOS_CAMPOS.map((c) => `${c}=?`).join(", ")} WHERE id=1`, recargos).catch(() => {});
+    if (req.body.empresarial_cotizar !== undefined) {
+      await pool.query("UPDATE config_pagos SET empresarial_cotizar=? WHERE id=1", [req.body.empresarial_cotizar ? 1 : null]).catch(() => {});
+    }
     res.json({ ok: true, msg: "Configuración de pagos guardada" });
   } catch (e) {
     console.error("[config-sistema PUT pagos]", e);
