@@ -211,6 +211,107 @@ router.get("/pendientes", auth(...ROLES), conPago, async (req, res) => {
   }
 });
 
+/**
+ * GET /resumen?mias=1 → datos para el panel:
+ *  - semana: próximos 7 días con citas, enviados y pendientes
+ *  - periodo: últimos 30 días (recordatorios enviados, respuestas y asistencia con/sin recordatorio)
+ *  - serie: últimos 14 días, enviados y confirmados por día
+ */
+router.get("/resumen", auth(...ROLES), conPago, async (req, res) => {
+  try {
+    const clinicaId = clinicaDe(req);
+    if (!clinicaId) return res.status(400).json({ ok: false, msg: "Seleccione una clínica." });
+    await asegurarTabla();
+    await asegurarEnlaces();
+    const tz = await zonaClinica(clinicaId);
+    const hoy = ahoraClinica(tz).startOf("day");
+    const f = (d) => d.format("YYYY-MM-DD");
+    const fs = await filtroSucursal(req, "c.sucursal_id");
+    const mias = req.query.mias === "1";
+    const filtroMed = mias ? " AND c.medico_id = ?" : "";
+    const pMed = mias ? [req.user.id] : [];
+    const BASE = `FROM citas c
+       JOIN pacientes p ON p.id = c.paciente_id
+       LEFT JOIN cita_enlaces e ON e.cita_id = c.id
+       LEFT JOIN whatsapp_recordatorios_manuales w ON w.cita_id = c.id
+       WHERE c.clinica_id = ? AND c.inicio >= ? AND c.inicio < ?${filtroMed}${fs.sql}`;
+
+    // Próximos 7 días
+    const [sem] = await pool.query(
+      `SELECT DATE_FORMAT(c.inicio, '%Y-%m-%d') AS fecha,
+              COUNT(*) AS citas,
+              SUM(w.cita_id IS NOT NULL) AS enviados,
+              SUM(c.estado = 'CONFIRMADA' OR e.accion = 'CONFIRMADA') AS confirmaron,
+              SUM(w.cita_id IS NULL AND e.accion IS NULL AND c.estado IN ('PENDIENTE','PENDIENTE_APROBACION')
+                  AND TRIM(IFNULL(p.telefono,'')) <> '') AS pendientes
+       ${BASE} AND c.estado IN (?)
+       GROUP BY DATE_FORMAT(c.inicio, '%Y-%m-%d')`,
+      [clinicaId, f(hoy), f(hoy.add(7, "day")), ...pMed, ...fs.params, ESTADOS_ACTIVOS]
+    );
+    const porDia = Object.fromEntries(sem.map((r) => [r.fecha, r]));
+    const semana = Array.from({ length: 7 }, (_, i) => {
+      const fecha = f(hoy.add(i, "day"));
+      const r = porDia[fecha] || {};
+      return { fecha, citas: Number(r.citas) || 0, enviados: Number(r.enviados) || 0, confirmaron: Number(r.confirmaron) || 0, pendientes: Number(r.pendientes) || 0 };
+    });
+
+    // Últimos 30 días (hasta hoy)
+    const desde = f(hoy.subtract(30, "day"));
+    const hasta = f(hoy.add(1, "day"));
+    const [[per]] = await pool.query(
+      `SELECT SUM(w.cita_id IS NOT NULL) AS enviados,
+              SUM(w.cita_id IS NOT NULL AND e.accion = 'CONFIRMADA') AS confirmaron,
+              SUM(w.cita_id IS NOT NULL AND e.accion = 'CANCELADA') AS cancelaron,
+              SUM(w.cita_id IS NOT NULL AND e.accion IS NULL) AS sin_respuesta
+       ${BASE}`,
+      [clinicaId, desde, hasta, ...pMed, ...fs.params]
+    );
+    // Asistencia de citas ya pasadas: con recordatorio vs. sin recordatorio
+    const [asis] = await pool.query(
+      `SELECT (w.cita_id IS NOT NULL) AS con, c.estado, COUNT(*) AS n
+       ${BASE} AND c.estado IN ('COMPLETADA','NO_ASISTIO')
+       GROUP BY (w.cita_id IS NOT NULL), c.estado`,
+      [clinicaId, desde, f(hoy), ...pMed, ...fs.params]
+    );
+    const asistencia = (con) => {
+      const fila = (estado) => Number(asis.find((a) => Number(a.con) === con && a.estado === estado)?.n) || 0;
+      const vinieron = fila("COMPLETADA"), faltaron = fila("NO_ASISTIO");
+      const total = vinieron + faltaron;
+      return { vinieron, faltaron, total, pct: total ? Math.round((vinieron / total) * 100) : null };
+    };
+    const enviados = Number(per.enviados) || 0;
+    const confirmaron = Number(per.confirmaron) || 0;
+
+    // Serie de 14 días
+    const [ser] = await pool.query(
+      `SELECT DATE_FORMAT(c.inicio, '%Y-%m-%d') AS fecha,
+              SUM(w.cita_id IS NOT NULL) AS enviados,
+              SUM(w.cita_id IS NOT NULL AND e.accion = 'CONFIRMADA') AS confirmaron
+       ${BASE}
+       GROUP BY DATE_FORMAT(c.inicio, '%Y-%m-%d')`,
+      [clinicaId, f(hoy.subtract(13, "day")), hasta, ...pMed, ...fs.params]
+    );
+    const serieMap = Object.fromEntries(ser.map((r) => [r.fecha, r]));
+    const serie = Array.from({ length: 14 }, (_, i) => {
+      const fecha = f(hoy.subtract(13 - i, "day"));
+      const r = serieMap[fecha] || {};
+      return { fecha, enviados: Number(r.enviados) || 0, confirmaron: Number(r.confirmaron) || 0 };
+    });
+
+    res.json({
+      ok: true, hoy: f(hoy), semana, serie,
+      periodo: {
+        dias: 30, enviados, confirmaron,
+        cancelaron: Number(per.cancelaron) || 0, sin_respuesta: Number(per.sin_respuesta) || 0,
+        tasa_confirmacion: enviados ? Math.round((confirmaron / enviados) * 100) : null,
+        con_recordatorio: asistencia(1), sin_recordatorio: asistencia(0),
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: e.message });
+  }
+});
+
 router.get("/", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);

@@ -673,4 +673,14 @@ module.exports = [
     importante: false,
     modulos: ["whatsapp_recordatorios"],
   },
+  {
+    clave: "recordatorios-whatsapp-panel",
+    version: "1.79",
+    titulo: "Panel de recordatorios con estadísticas",
+    descripcion: "Recordatorios WhatsApp ahora es un panel: los próximos 7 días con sus pendientes, el resumen del día y, a la derecha, la tasa de confirmación y cuánto más asisten los pacientes que recibieron recordatorio.",
+    icono: "bi-graph-up-arrow",
+    audiencia: "TODOS",
+    importante: false,
+    modulos: ["whatsapp_recordatorios"],
+  },
 ];
