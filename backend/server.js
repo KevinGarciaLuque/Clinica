@@ -894,6 +894,13 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] áreas de centros multiespecialidad OK");
     } catch (e) { console.error("❌ [auto-migrate] pacientes por médico:", e.message); }
 
+    // Hoja de evolución (notas de seguimiento)
+    try {
+      await require("./routes/notasEvolucion").asegurarTabla();
+      const [[ne]] = await pool.query("SELECT COUNT(*) AS n FROM notas_evolucion");
+      console.log(`✅ [auto-migrate] notas_evolucion OK (${ne.n} notas guardadas)`);
+    } catch (e) { console.error("❌ [auto-migrate] notas_evolucion:", e.message); }
+
     // Calendario de eventos/banners festivos del dashboard (global, todas las clínicas)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS eventos_festivos (
