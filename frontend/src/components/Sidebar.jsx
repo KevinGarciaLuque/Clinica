@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { useNovedades, abrirPanelNovedades } from "../utils/novedades";
 import { useAuth } from "../auth/AuthContext";
 import { esLimitado } from "../utils/accesoLimitado";
+import api from "../api/api";
 
 /* ─── Paleta ─────────────────────────────────────────────────────── */
 const C = {
@@ -57,7 +58,7 @@ const ADMIN_ROUTES = new Set([
 
 // Sección "Gestión": lo administrativo del día a día (estadísticas, cobros, caja, inventario,
 // recordatorios y cumpleañeros) sale de "Clínica" para que ahí quede solo lo clínico.
-const GESTION_ORDEN = ["/estadisticas", "/facturacion", "/caja", "/finanzas", "/inventario", "/recordatorios", "/cumpleaneros"];
+const GESTION_ORDEN = ["/estadisticas", "/facturacion", "/caja", "/finanzas", "/inventario", "/recordatorios", "/recordatorios-whatsapp", "/cumpleaneros"];
 
 const superItems = [
   { to: "/superadmin/clinicas",        label: "Clínicas",        icon: "bi-building-fill" },
@@ -74,6 +75,41 @@ const superItems = [
 ];
 
 // Recepción con acceso limitado (pre-clínica)
+const ITEM_WHATSAPP = { to: "/recordatorios-whatsapp", label: "Recordatorios WhatsApp", icon: "bi-whatsapp", contador: "whatsapp" };
+
+/** Citas de mañana que faltan por recordar. Se actualiza cada 5 min, al volver a la pestaña y al enviar. */
+function useContadorWhatsapp(activo) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!activo) return;
+    let vivo = true;
+    const cargar = () => api.get("/recordatorios-whatsapp/pendientes")
+      .then((r) => { if (vivo) setN(Number(r.data?.pendientes) || 0); })
+      .catch(() => {});
+    cargar();
+    const t = setInterval(cargar, 5 * 60 * 1000);
+    const alVolver = () => { if (document.visibilityState === "visible") cargar(); };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("wa-recordatorios-cambio", cargar);
+    return () => {
+      vivo = false; clearInterval(t);
+      document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener("wa-recordatorios-cambio", cargar);
+    };
+  }, [activo]);
+  return activo ? n : 0;
+}
+
+function Contador({ n, collapsed }) {
+  if (!n) return null;
+  const texto = n > 99 ? "99+" : n;
+  return collapsed ? (
+    <span style={{ position: "absolute", top: 3, right: 6, minWidth: 16, height: 16, borderRadius: 8, background: "#25d366", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>{texto}</span>
+  ) : (
+    <span title="Pacientes de mañana sin recordatorio" style={{ marginLeft: "auto", minWidth: 20, height: 20, borderRadius: 10, background: "#25d366", color: "#fff", fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 6px" }}>{texto}</span>
+  );
+}
+
 const MENU_LIMITADO = [
   { to: "/pacientes",      label: "Pacientes",      icon: "bi-people-fill" },
   { to: "/signos-vitales", label: "Signos vitales", icon: "bi-heart-pulse-fill" },
@@ -146,6 +182,11 @@ function getMenuSections(tipo, modulos) {
     mainItems = citasIdxRec >= 0
       ? [...mainItems.slice(0, citasIdxRec + 1), recepcion, ...mainItems.slice(citasIdxRec + 1)]
       : [...mainItems, recepcion];
+  }
+
+  // Recordatorios por WhatsApp (módulo de pago): solo si está activado, con contador
+  if (hasDynamic && modulos.some(m => m.clave === "whatsapp_recordatorios")) {
+    mainItems = [...mainItems, ITEM_WHATSAPP];
   }
 
   // Cumpleañeros — siempre visible para todos los roles, al final del menú
@@ -470,7 +511,7 @@ function PacientesExpandable({ collapsed, onNavigate, allItems = [] }) {
 }
 
 /* ─── Sección de menú ────────────────────────────────────────────── */
-function SidebarSection({ title, items, collapsed, onNavigate, showDivider }) {
+function SidebarSection({ title, items, collapsed, onNavigate, showDivider, contadores }) {
   if (!items.length) return null;
 
   // Items estéticos se mostrarán como sub-menú de Consulta, no como top-level
@@ -526,6 +567,7 @@ function SidebarSection({ title, items, collapsed, onNavigate, showDivider }) {
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 borderRadius: 8,
+                position: "relative",
                 transition: "background 0.18s, color 0.18s, box-shadow 0.18s",
               }}
             >
@@ -536,6 +578,7 @@ function SidebarSection({ title, items, collapsed, onNavigate, showDivider }) {
                 textAlign: "center",
               }} />
               {!collapsed && <span style={{ fontWeight: 500 }}>{item.label}</span>}
+              {item.contador && <Contador n={contadores?.[item.contador]} collapsed={collapsed} />}
             </NavLink>
           </li>
           )
@@ -550,9 +593,11 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavigate }) {
   const novedades = useNovedades();
   const { user, modulos } = useAuth();
   const initials = `${user?.nombres?.[0] ?? ""}${user?.apellidos?.[0] ?? ""}`;
+  const waActivo = !!modulos?.some(m => m.clave === "whatsapp_recordatorios");
   const { super: sItems, main, gestion, admin } = esLimitado(user)
-    ? { super: [], main: MENU_LIMITADO, gestion: [], admin: [] }
+    ? { super: [], main: waActivo ? [...MENU_LIMITADO, ITEM_WHATSAPP] : MENU_LIMITADO, gestion: [], admin: [] }
     : getMenuSections(user?.tipo, modulos);
+  const contadores = { whatsapp: useContadorWhatsapp(waActivo) };
   const [showFotoModal, setShowFotoModal] = useState(false);
 
   return (
@@ -723,8 +768,8 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavigate }) {
           style={{ flex: 1, overflowY: "auto", overflowX: "hidden", paddingTop: 6, paddingBottom: 10 }}
         >
           <SidebarSection title="Super Admin"    items={sItems} collapsed={collapsed} onNavigate={onNavigate} showDivider={false} />
-          <SidebarSection title="Clínica"        items={main}   collapsed={collapsed} onNavigate={onNavigate} showDivider={sItems.length > 0} />
-          <SidebarSection title="Gestión"         items={gestion} collapsed={collapsed} onNavigate={onNavigate} showDivider={true} />
+          <SidebarSection title="Clínica"        items={main}   collapsed={collapsed} onNavigate={onNavigate} showDivider={sItems.length > 0} contadores={contadores} />
+          <SidebarSection title="Gestión"         items={gestion} collapsed={collapsed} onNavigate={onNavigate} showDivider={true} contadores={contadores} />
           <SidebarSection title="Administración" items={admin}  collapsed={collapsed} onNavigate={onNavigate} showDivider={true} />
         </div>
 

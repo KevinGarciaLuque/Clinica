@@ -18,6 +18,7 @@ const VideollamadaMedico = lazy(() => import("./pages/Videollamada").then((m) =>
 const VideollamadaPaciente = lazy(() => import("./pages/Videollamada").then((m) => ({ default: m.VideollamadaPaciente })));
 const ImportarPacientes = lazy(() => import("./pages/ImportarPacientes"));
 const Citas           = lazy(() => import("./pages/Citas"));
+const RecordatoriosWhatsappPagina = lazy(() => import("./pages/RecordatoriosWhatsappPagina"));
 const ChatIA          = lazy(() => import("./pages/ChatIA"));
 const Consulta        = lazy(() => import("./pages/Consulta"));
 const ConsultaMedica  = lazy(() => import("./pages/ConsultaMedica"));
@@ -239,6 +240,9 @@ export default function App() {
             <Plantillas />
           </RolRoute>
         } />
+
+        {/* Recordatorios por WhatsApp (módulo de pago): pantalla completa desde el menú */}
+        <Route path="/recordatorios-whatsapp" element={<RecordatoriosWhatsappPagina />} />
 
         {/* Módulo de recordatorios */}
         <Route path="/recordatorios" element={

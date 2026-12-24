@@ -23,7 +23,7 @@ function Respuesta({ c }) {
   return null;
 }
 
-export default function RecordatoriosWhatsapp({ onCerrar }) {
+export default function RecordatoriosWhatsapp({ onCerrar, pagina = false }) {
   const hoy = hoyClinica();
   const [fecha, setFecha] = useState(() => sumarDias(hoy, 1));
   const [datos, setDatos] = useState(null);
@@ -68,7 +68,9 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
     // Se abre WhatsApp dentro del clic (si no, el navegador lo bloquea)
     window.open(c.whatsapp, "_blank", "noopener");
     setDatos((d) => ({ ...d, data: d.data.map((x) => (x.cita_id === c.cita_id ? { ...x, enviado_en: new Date().toISOString(), veces: (x.veces || 0) + 1 } : x)) }));
-    api.post(`/recordatorios-whatsapp/${c.cita_id}/enviado`).catch(() => {});
+    api.post(`/recordatorios-whatsapp/${c.cita_id}/enviado`)
+      .catch(() => {})
+      .finally(() => window.dispatchEvent(new Event("wa-recordatorios-cambio"))); // actualiza el contador del menú
   };
 
   const [copiado, setCopiado] = useState(null);
@@ -80,10 +82,8 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
     } catch { /* sin portapapeles */ }
   };
 
-  return createPortal(
-    <div style={{ position: "fixed", inset: 0, zIndex: 99999, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10 }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
-      <div style={{ background: "#f8fafc", borderRadius: 16, width: "100%", maxWidth: 720, maxHeight: "94vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,.3)", overflow: "hidden" }}>
+  const tarjeta = (
+      <div style={{ background: "#f8fafc", borderRadius: 16, width: "100%", maxWidth: pagina ? 900 : 720, maxHeight: pagina ? "none" : "94vh", margin: pagina ? "0 auto" : undefined, display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,.3)", overflow: "hidden" }}>
         {/* Encabezado */}
         <div style={{ background: "linear-gradient(135deg, #075e54, #128c7e)", color: "#fff", padding: "14px 16px" }}>
           <div className="d-flex align-items-start gap-2">
@@ -92,7 +92,7 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
               <div className="fw-bold">Recordatorios por WhatsApp</div>
               <div style={{ fontSize: ".78rem", opacity: 0.85 }}>Toque «Enviar»: WhatsApp se abre con el mensaje listo y el enlace para confirmar o cancelar.</div>
             </div>
-            <button type="button" className="btn-close btn-close-white" aria-label="Cerrar" onClick={onCerrar} />
+            {!pagina && <button type="button" className="btn-close btn-close-white" aria-label="Cerrar" onClick={onCerrar} />}
           </div>
           <div className="d-flex flex-wrap gap-2 mt-3 align-items-center">
             {[[hoy, "Hoy"], [sumarDias(hoy, 1), "Mañana"], [sumarDias(hoy, 2), "Pasado mañana"]].map(([f, l]) => (
@@ -144,7 +144,7 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
                         <div className="fw-bold" style={{ fontSize: ".9rem" }}>{c.hora}</div>
                       </div>
                       <div className="flex-grow-1" style={{ minWidth: 150 }}>
-                        <Link to={`/pacientes/${c.paciente_id}/perfil`} onClick={onCerrar} className="fw-semibold text-decoration-none text-break">{c.paciente}</Link>
+                        <Link to={`/pacientes/${c.paciente_id}/perfil`} onClick={pagina ? undefined : onCerrar} className="fw-semibold text-decoration-none text-break">{c.paciente}</Link>
                         <div className="text-muted" style={{ fontSize: ".75rem" }}>
                           {c.medico}{c.telefono ? ` · ${c.telefono}` : ""}
                         </div>
@@ -199,6 +199,14 @@ export default function RecordatoriosWhatsapp({ onCerrar }) {
           )}
         </div>
       </div>
+  );
+
+  if (pagina) return <div className="p-2 p-md-3">{tarjeta}</div>;
+
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: 99999, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10 }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
+      {tarjeta}
     </div>,
     document.body
   );

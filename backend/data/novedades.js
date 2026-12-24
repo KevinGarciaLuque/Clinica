@@ -663,4 +663,14 @@ module.exports = [
     importante: false,
     modulos: ["whatsapp_recordatorios"],
   },
+  {
+    clave: "recordatorios-whatsapp-menu",
+    version: "1.78",
+    titulo: "Recordatorios WhatsApp en el menú, con contador",
+    descripcion: "Ahora «Recordatorios WhatsApp» está en el menú lateral (Gestión). El número verde indica cuántos pacientes de mañana faltan por recibir su recordatorio, y baja solo al enviarlos.",
+    icono: "bi-whatsapp",
+    audiencia: "TODOS",
+    importante: false,
+    modulos: ["whatsapp_recordatorios"],
+  },
 ];

@@ -179,6 +179,38 @@ router.get("/cita/:citaId", auth(...ROLES), async (req, res) => {
   }
 });
 
+/**
+ * GET /pendientes → cuántas citas de mañana faltan por recordar (para el contador del menú).
+ * Solo cuenta las que tienen teléfono, sin enviar y sin respuesta del paciente.
+ * Los médicos cuentan solo sus citas (igual que el filtro «Solo mis citas»).
+ */
+router.get("/pendientes", auth(...ROLES), conPago, async (req, res) => {
+  try {
+    const clinicaId = clinicaDe(req);
+    if (!clinicaId) return res.json({ ok: true, pendientes: 0 });
+    await asegurarTabla();
+    await asegurarEnlaces();
+    const tz = await zonaClinica(clinicaId);
+    const fecha = ahoraClinica(tz).add(1, "day").format("YYYY-MM-DD");
+    const fs = await filtroSucursal(req, "c.sucursal_id");
+    const soloMias = ["MEDICO", "PSICOLOGO"].includes(req.user.tipo);
+    const [[r]] = await pool.query(
+      `SELECT COUNT(*) AS n
+       FROM citas c
+       JOIN pacientes p ON p.id = c.paciente_id
+       LEFT JOIN cita_enlaces e ON e.cita_id = c.id
+       LEFT JOIN whatsapp_recordatorios_manuales w ON w.cita_id = c.id
+       WHERE c.clinica_id = ? AND ${DIA_SQL("c.inicio")} AND c.estado IN ('PENDIENTE','PENDIENTE_APROBACION')
+         AND TRIM(IFNULL(p.telefono, '')) <> '' AND w.cita_id IS NULL AND e.accion IS NULL
+         ${soloMias ? "AND c.medico_id = ?" : ""}${fs.sql}`,
+      [clinicaId, fecha, fecha, ...(soloMias ? [req.user.id] : []), ...fs.params]
+    );
+    res.json({ ok: true, fecha, pendientes: Number(r.n) || 0 });
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: e.message });
+  }
+});
+
 router.get("/", auth(...ROLES), conPago, async (req, res) => {
   try {
     const clinicaId = clinicaDe(req);
