@@ -894,6 +894,58 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] áreas de centros multiespecialidad OK");
     } catch (e) { console.error("❌ [auto-migrate] pacientes por médico:", e.message); }
 
+    // Corrección única: los recibos de la clínica del Dr. Teddy López quedaron numerados
+    // 1, 11, 111… por una falla al sumar. Se renumeran R-000001… en el orden en que se crearon
+    // y se enciende el correlativo del sistema. El número anterior queda guardado.
+    try {
+      await pool.query(`CREATE TABLE IF NOT EXISTS recibos_renumerados (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        factura_id INT NOT NULL, clinica_id INT NOT NULL,
+        numero_anterior VARCHAR(40) NULL, numero_nuevo VARCHAR(40) NULL,
+        creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX (clinica_id), INDEX (factura_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+      const CLAVE = "recibos_renumerar_dr_teddy_lopez";
+      const [[hecho]] = await pool.query("SELECT clave FROM migraciones_unicas WHERE clave = ?", [CLAVE]);
+      if (!hecho) {
+        const [cls] = await pool.query(
+          `SELECT DISTINCT c.id, c.nombre FROM clinicas c
+           JOIN usuarios u ON u.clinica_id = c.id
+           WHERE u.nombres LIKE '%Teddy%' AND u.apellidos LIKE 'L%pez%' AND c.nombre LIKE '%San Mart%'`);
+        if (cls.length !== 1) {
+          console.warn(`⚠️  [auto-migrate] renumerar recibos: se esperaba 1 clínica y hay ${cls.length}; no se cambió nada`);
+        } else {
+          const cid = cls[0].id;
+          const conn = await pool.getConnection();
+          try {
+            await conn.beginTransaction();
+            const [recs] = await conn.query(
+              "SELECT id, numero FROM facturas WHERE clinica_id=? AND tipo_comprobante='RECIBO' ORDER BY creado_en, id FOR UPDATE", [cid]);
+            let n = 0;
+            for (const r of recs) {
+              n++;
+              const nuevo = `R-${String(n).padStart(6, "0")}`;
+              if (r.numero === nuevo) continue;
+              await conn.query("INSERT INTO recibos_renumerados (factura_id, clinica_id, numero_anterior, numero_nuevo) VALUES (?,?,?,?)",
+                [r.id, cid, r.numero, nuevo]);
+              await conn.query("UPDATE facturas SET numero=? WHERE id=? AND clinica_id=?", [nuevo, r.id, cid]);
+            }
+            for (const [clave, valor] of [["recibo_correlativo_sistema", "1"], ["recibo_siguiente", String(n + 1)]]) {
+              await conn.query(
+                `INSERT INTO clinica_config (clinica_id, clave, valor) VALUES (?,?,?)
+                 ON DUPLICATE KEY UPDATE valor = VALUES(valor)`, [cid, clave, valor]);
+            }
+            await conn.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES (?)", [CLAVE]);
+            await conn.commit();
+            console.log(`✅ [auto-migrate] recibos renumerados en «${cls[0].nombre}» (clínica ${cid}): R-000001 a R-${String(n).padStart(6, "0")}, una sola vez`);
+          } catch (e) {
+            await conn.rollback().catch(() => {});
+            throw e;
+          } finally { conn.release(); }
+        }
+      }
+    } catch (e) { console.error("❌ [auto-migrate] renumerar recibos:", e.message); }
+
     // Hoja de evolución (notas de seguimiento)
     try {
       await require("./routes/notasEvolucion").asegurarTabla();
