@@ -25,35 +25,50 @@ const LINUX_BROWSER_PATHS = [
 ].filter(Boolean);
 
 let browserPromise = null;
+
+// En Ubuntu, /usr/bin/chromium-browser (y a veces /usr/bin/chromium) es solo un aviso de
+// «instale el snap» que nunca arranca: esos se ignoran. Si otro falla al arrancar, se usa el respaldo.
+function esNavegadorReal(p) {
+  try {
+    const real = fs.realpathSync(p);
+    const st = fs.statSync(real);
+    if (!st.isFile()) return false;
+    if (st.size > 1024 * 1024) return true;
+    const inicio = fs.readFileSync(real, "utf8").slice(0, 8000);
+    return !/snap/i.test(inicio);
+  } catch { return false; }
+}
+
+const ARGS_LOCAL = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"];
+
+async function opcionesRespaldo() {
+  const { default: chromium } = await import("@sparticuz/chromium");
+  return { args: chromium.args, executablePath: await chromium.executablePath(), headless: true };
+}
+
+async function lanzar() {
+  const { default: puppeteer } = await import("puppeteer-core");
+  const local = process.platform === "win32"
+    ? WINDOWS_BROWSER_PATHS.find((p) => fs.existsSync(p))
+    : LINUX_BROWSER_PATHS.find(esNavegadorReal);
+  if (local) {
+    try {
+      return await puppeteer.launch({ executablePath: local, headless: true, args: ARGS_LOCAL });
+    } catch (e) {
+      console.warn(`[pdf] el navegador ${local} no arrancó; se usa el de respaldo:`, e.message.split("\n")[0]);
+    }
+  }
+  // Respaldo: el navegador que trae el paquete @sparticuz/chromium (no depende del servidor)
+  return puppeteer.launch(await opcionesRespaldo());
+}
+
 async function getBrowser() {
   if (browserPromise) {
     const cached = await browserPromise.catch(() => null);
     if (!cached || !cached.connected) browserPromise = null;
   }
-
   if (!browserPromise) {
-    const { default: puppeteer } = await import("puppeteer-core");
-
-    const localBrowser = process.platform === "win32"
-      ? WINDOWS_BROWSER_PATHS.find((p) => fs.existsSync(p))
-      : LINUX_BROWSER_PATHS.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
-
-    const launchOpts = localBrowser
-      ? {
-          executablePath: localBrowser,
-          headless: true,
-          args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        }
-      : await (async () => {
-          const { default: chromium } = await import("@sparticuz/chromium");
-          return {
-            args: chromium.args,
-            executablePath: await chromium.executablePath(),
-            headless: chromium.headless ?? true,
-          };
-        })();
-
-    browserPromise = puppeteer.launch(launchOpts).catch((e) => { browserPromise = null; throw e; });
+    browserPromise = lanzar().catch((e) => { browserPromise = null; throw e; });
   }
   return browserPromise;
 }
