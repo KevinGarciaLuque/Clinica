@@ -103,6 +103,50 @@ async function medicoVeTodaFacturacion(clinicaId) {
   return cfg.facturacion_medicos_ven_todo === "1";
 }
 
+/**
+ * Número del próximo recibo interno (R-000001…).
+ * - Con «Correlativo del sistema» encendido (recibo_correlativo_sistema = "1"): sigue un contador
+ *   propio (recibo_siguiente), salta números ya usados y lo avanza en cada recibo.
+ * - Apagado: el mayor número usado + 1. MySQL devuelve ese máximo como texto: se convierte a
+ *   número (antes se pegaba un "1" al final: 1 → 11 → 111…).
+ */
+async function siguienteNumeroRecibo(conn, clinicaId) {
+  const [cfg] = await conn.query(
+    "SELECT clave, valor FROM clinica_config WHERE clinica_id=? AND clave IN ('recibo_correlativo_sistema','recibo_siguiente') FOR UPDATE",
+    [clinicaId]
+  );
+  const v = Object.fromEntries(cfg.map((c) => [c.clave, c.valor]));
+  const formato = (n) => `R-${String(n).padStart(6, "0")}`;
+
+  if (v.recibo_correlativo_sistema === "1") {
+    let n = parseInt(v.recibo_siguiente, 10);
+    if (!(n > 0)) {
+      const [[{ total }]] = await conn.query(
+        "SELECT COUNT(*) AS total FROM facturas WHERE clinica_id=? AND tipo_comprobante='RECIBO'", [clinicaId]);
+      n = Number(total) + 1;
+    }
+    // Si ese número ya existe (recibos anteriores), se usa el siguiente libre
+    for (let i = 0; i < 1000; i++) {
+      const [[usado]] = await conn.query(
+        "SELECT id FROM facturas WHERE clinica_id=? AND tipo_comprobante='RECIBO' AND numero=? LIMIT 1", [clinicaId, formato(n)]);
+      if (!usado) break;
+      n++;
+    }
+    await conn.query(
+      `INSERT INTO clinica_config (clinica_id, clave, valor) VALUES (?, 'recibo_siguiente', ?)
+       ON DUPLICATE KEY UPDATE valor = VALUES(valor)`,
+      [clinicaId, String(n + 1)]
+    );
+    return formato(n);
+  }
+
+  const [[{ maxNum }]] = await conn.query(
+    "SELECT COALESCE(MAX(CAST(SUBSTRING(numero, 3) AS UNSIGNED)), 0) AS maxNum FROM facturas WHERE clinica_id=? AND tipo_comprobante='RECIBO'",
+    [clinicaId]
+  );
+  return formato(Number(maxNum) + 1);
+}
+
 async function recalcularTotales(conn, facturaId) {
   const [[sub]] = await conn.query(
     "SELECT COALESCE(SUM(total),0) AS bruto FROM factura_items WHERE factura_id=?",
@@ -644,11 +688,7 @@ router.post("/", auth("ADMIN", "MEDICO", "SUPER_ADMIN", "RECEPCIONISTA"), async 
         [clinicaId, String(actual + 1)]
       );
     } else {
-      const [[{ maxNum }]] = await conn.query(
-        "SELECT COALESCE(MAX(CAST(SUBSTRING(numero, 3) AS UNSIGNED)), 0) AS maxNum FROM facturas WHERE clinica_id=? AND tipo_comprobante='RECIBO'",
-        [clinicaId]
-      );
-      numero = `R-${String(maxNum + 1).padStart(6, "0")}`;
+      numero = await siguienteNumeroRecibo(conn, clinicaId);
     }
 
     const [r] = await conn.query(
@@ -1077,6 +1117,7 @@ router.get("/:id/pdf", auth("ADMIN", "MEDICO", "SUPER_ADMIN", "RECEPCIONISTA"), 
     res.setHeader("Content-Disposition", `inline; filename="${escHtml(factura.numero_completo || factura.numero || factura.id)}.pdf"`);
     res.send(pdfBuffer);
   } catch (e) {
+    console.error(`[facturacion pdf] factura ${req.params.id}:`, e.message);
     res.status(500).json({ ok: false, msg: e.message });
   }
 });

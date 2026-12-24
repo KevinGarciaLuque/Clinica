@@ -74,25 +74,60 @@ function getPaperInches(size, orientacion) {
   };
 }
 
+/** Cierra el navegador guardado para que el próximo PDF abra uno nuevo */
+async function reiniciarNavegador() {
+  const b = browserPromise ? await browserPromise.catch(() => null) : null;
+  browserPromise = null;
+  if (b) {
+    const proc = b.process?.();
+    await Promise.race([b.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+    try { proc?.kill("SIGKILL"); } catch { /* ya cerrado */ }
+  }
+}
+
+const conTiempo = (promesa, ms, paso) => Promise.race([
+  promesa,
+  new Promise((_, rej) => setTimeout(() => rej(new Error(`PDF: tiempo agotado (${paso})`)), ms)),
+]);
+
+async function intentarPdf(html, width, height) {
+  const browser = await conTiempo(getBrowser(), 30000, "abrir navegador");
+  const page = await conTiempo(browser.newPage(), 10000, "nueva página");
+  try {
+    await page.setJavaScriptEnabled(false);
+    // Si alguna imagen (logo) no carga, no se espera más de 12 s por ella
+    await page.setContent(html, { waitUntil: "networkidle0", timeout: 12000 })
+      .catch((e) => { if (!/timeout/i.test(e.message)) throw e; });
+    const pdfBuffer = await conTiempo(page.pdf({
+      width, height,
+      printBackground: true,
+      margin: { top: "0in", bottom: "0in", left: "0in", right: "0in" },
+    }), 25000, "generar");
+    return Buffer.from(pdfBuffer);
+  } finally {
+    page.close().catch(() => {});
+  }
+}
+
 /**
+ * Si el navegador interno se trabó o se cerró, se reinicia y se intenta una vez más.
  * @returns {Promise<Buffer>} buffer del PDF generado
  */
 async function generarPdfDesdeHtml(html, { paper_size, orientacion } = {}) {
   const { width, height } = getPaperInches(paper_size, orientacion);
-  const browser = await getBrowser();
-  const page = await browser.newPage();
   try {
-    await page.setJavaScriptEnabled(false);
-    await page.setContent(html, { waitUntil: "networkidle0" });
-    const pdfBuffer = await page.pdf({
-      width, height,
-      printBackground: true,
-      margin: { top: "0in", bottom: "0in", left: "0in", right: "0in" },
-    });
-    return Buffer.from(pdfBuffer);
-  } finally {
-    await page.close().catch(() => {});
+    return await intentarPdf(html, width, height);
+  } catch (e) {
+    console.warn("[pdf] primer intento falló, se reinicia el navegador:", e.message);
+    await reiniciarNavegador();
+    try {
+      return await intentarPdf(html, width, height);
+    } catch (e2) {
+      console.error("[pdf] no se pudo generar el PDF:", e2.message);
+      await reiniciarNavegador();
+      throw e2;
+    }
   }
 }
 
-module.exports = { getBrowser, getPaperInches, generarPdfDesdeHtml };
+module.exports = { getBrowser, getPaperInches, generarPdfDesdeHtml, reiniciarNavegador };

@@ -8,6 +8,7 @@ import {
   CartesianGrid, XAxis, YAxis, Tooltip, Legend,
 } from "recharts";
 import api from "../api/api";
+import NumeracionRecibos from "../components/NumeracionRecibos";
 import { prefijoDr } from "../utils/medico";
 import { useAuth } from "../auth/AuthContext";
 
@@ -33,14 +34,31 @@ function fmtL(n) {
 
 function emptyItem() { return { descripcion: "", cantidad: 1, precio_unit: "", descuento: "" }; }
 
+// Pide el PDF del recibo; si falla, avisa el motivo en vez de no hacer nada
+async function pedirPdfFactura(facturaId) {
+  try {
+    return await api.get(`/facturacion/${facturaId}/pdf`, { responseType: "blob", timeout: 90000 });
+  } catch (e) {
+    let msg = "";
+    try { msg = JSON.parse(await e?.response?.data?.text?.())?.msg || ""; } catch { /* sin detalle */ }
+    const causa = !e?.response
+      ? (e?.code === "ECONNABORTED" ? "El servidor tardó demasiado." : "No hubo respuesta del servidor. Revise su conexión.")
+      : `${msg || `Error ${e.response.status}`}.`;
+    alert(`No se pudo generar el recibo en PDF. ${causa} Intente de nuevo en un momento.`);
+    return null;
+  }
+}
+
 async function abrirPdfFactura(facturaId) {
-  const res = await api.get(`/facturacion/${facturaId}/pdf`, { responseType: "blob" });
+  const res = await pedirPdfFactura(facturaId);
+  if (!res) return;
   const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
   window.open(url, "_blank");
 }
 
 async function imprimirPdfFactura(facturaId) {
-  const res = await api.get(`/facturacion/${facturaId}/pdf`, { responseType: "blob" });
+  const res = await pedirPdfFactura(facturaId);
+  if (!res) return;
   const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
@@ -300,6 +318,8 @@ function ModalConfigCai({ clinicaId, onClose, onSaved }) {
           factura_correlativo_actual: cfgMap.factura_correlativo_actual || "",
           factura_fecha_limite_emision: cfgMap.factura_fecha_limite_emision || "",
           factura_isv_porcentaje: cfgMap.factura_isv_porcentaje || "15",
+          recibo_correlativo_sistema: cfgMap.recibo_correlativo_sistema || "0",
+          recibo_siguiente: cfgMap.recibo_siguiente || "",
         });
       })
       .catch(() => setForm({}));
@@ -408,6 +428,8 @@ function ModalConfigCai({ clinicaId, onClose, onSaved }) {
                     value={form.factura_fecha_limite_emision} onChange={e => set("factura_fecha_limite_emision", e.target.value)} />
                 </div>
               </div>
+
+              <NumeracionRecibos valores={form} onChange={set} pequeno />
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
                 <button onClick={onClose} style={{ background: "none", border: "1px solid #d1d5db", borderRadius: 8, padding: "8px 18px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Cerrar</button>

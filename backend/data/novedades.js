@@ -644,4 +644,13 @@ module.exports = [
     importante: false,
     modulos: ["consulta"],
   },
+  {
+    clave: "correlativo-recibos",
+    version: "1.76",
+    titulo: "Numeración de recibos: correlativo del sistema",
+    descripcion: "En Facturación → ⚙ Configuración hay un interruptor nuevo, «Usar el correlativo del sistema». Los recibos siguen en orden (R-000001, R-000002…) y puede elegir desde qué número continuar.",
+    icono: "bi-123",
+    audiencia: "TODOS",
+    importante: false,
+  },
 ];

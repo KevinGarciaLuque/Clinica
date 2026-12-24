@@ -2,6 +2,7 @@
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
 import api from "../../api/api";
+import NumeracionRecibos from "../../components/NumeracionRecibos";
 import { DEPARTAMENTOS_HONDURAS, MUNICIPIOS_POR_DEPARTAMENTO } from "../../utils/departamentosHonduras";
 import { useAuth } from "../../auth/AuthContext";
 import { origenPublico } from "../../utils/origenPublico";
@@ -120,6 +121,8 @@ export default function ConfigClinica() {
           factura_fecha_limite_emision: cfgMap.factura_fecha_limite_emision || "",
           factura_isv_porcentaje:     cfgMap.factura_isv_porcentaje     || "15",
           facturacion_medicos_ven_todo: cfgMap.facturacion_medicos_ven_todo || "0",
+          recibo_correlativo_sistema: cfgMap.recibo_correlativo_sistema || "0",
+          recibo_siguiente:           cfgMap.recibo_siguiente           || "",
         });
 
         setStorage(resDetalles.data?.data?.almacenamiento || null);
@@ -1026,6 +1029,9 @@ export default function ConfigClinica() {
                     onChange={(e) => setFormFactura({ ...formFactura, factura_fecha_limite_emision: e.target.value })} />
                 </div>
               </div>
+
+              <NumeracionRecibos valores={formFactura}
+                onChange={(k, v) => setFormFactura((f) => ({ ...f, [k]: v }))} />
 
               <hr className="my-4" />
 
