@@ -39,17 +39,35 @@ export default function NotaEvolucionModal({ pacienteId, historias = [], histori
     if (!evolucion.trim()) { setError("Escriba cómo evoluciona el paciente."); return; }
     setGuardando(true); setError("");
     const body = { fecha, historia_id: hid ? Number(hid) : null, evolucion, indicaciones, signos };
+    let r;
     try {
-      const r = editando
+      r = editando
         ? await api.put(`/notas-evolucion/${nota.id}`, body)
         : await api.post("/notas-evolucion", {
           ...body, paciente_id: Number(pacienteId),
           ...(citaHoy ? { cita_id: citaHoy.id, completar_cita: completarCita } : {}),
         });
-      onGuardada?.(r.data.data, editando);
     } catch (e) {
-      setError(e?.response?.data?.msg || "No se pudo guardar la nota");
+      setError(motivoError(e));
+      return;
     } finally { setGuardando(false); }
+    // Fuera del try: un fallo al refrescar la pantalla no significa que no se guardó
+    onGuardada?.(r.data.data, editando);
+  };
+
+  // Explica por qué no se guardó. Si no hubo una respuesta clara, la nota nueva
+  // pudo haber quedado guardada: se pide revisar antes de repetirla.
+  const motivoError = (e) => {
+    const status = e?.response?.status;
+    const msg = e?.response?.data?.msg;
+    if (msg && status < 500) return msg;
+    const causa = !status
+      ? "No hubo respuesta del servidor. Revise su conexión a internet."
+      : `El servidor tuvo un problema (error ${status}${msg ? `: ${msg}` : ""}).`;
+    const aviso = editando
+      ? "Lo que escribió sigue aquí; intente guardar de nuevo."
+      : "Lo que escribió sigue aquí. Antes de volver a guardar, revise en otra pestaña el historial del paciente: la nota pudo haberse guardado.";
+    return `No se pudo confirmar que la nota se guardara. ${causa} ${aviso}`;
   };
 
   const etiquetaConsulta = (h) => `${dayjs(h.creado_en).format("DD/MM/YYYY")}${h.diagnostico_cie ? ` · ${h.diagnostico_cie}` : ""}${h.diagnostico_desc ? ` ${h.diagnostico_desc}` : ""}`;
