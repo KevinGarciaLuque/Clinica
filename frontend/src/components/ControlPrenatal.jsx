@@ -16,15 +16,44 @@ const AMARILLO = "#fef08a";
 const fmt = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "—");
 const motivo = (e) => e?.response?.data?.msg || "No se pudo guardar. Intente de nuevo.";
 
-const PESTANAS = [
-  { id: "resumen", titulo: "Resumen", icono: "bi-speedometer2" },
-  ...SECCIONES.slice(0, 3).map(({ id, titulo, icono }) => ({ id, titulo, icono })),
-  { id: "controles", titulo: "Controles prenatales", icono: "bi-clipboard2-pulse" },
-  { id: "nutricion", titulo: "Estado nutricional", icono: "bi-graph-up" },
-  ...SECCIONES.slice(3, 5).map(({ id, titulo, icono }) => ({ id, titulo, icono })),
-  { id: "puerperio", titulo: "Puerperio", icono: "bi-thermometer-half" },
-  { id: "egreso", titulo: "Egreso", icono: "bi-door-open" },
+const sec = (id) => { const { titulo, icono } = SECCIONES.find((x) => x.id === id); return { id, titulo, icono }; };
+// Pasos de la hoja, en el orden en que se llenan durante el embarazo
+const GRUPOS_PASOS = [
+  { titulo: "Embarazo", icono: "bi-heart-pulse", pasos: [
+    sec("identificacion"), sec("antecedentes"), sec("gestacion"),
+    { id: "controles", titulo: "Controles", icono: "bi-clipboard2-pulse" },
+    { id: "nutricion", titulo: "Nutrición", icono: "bi-graph-up" },
+  ] },
+  { titulo: "Parto y después", icono: "bi-hospital", pasos: [
+    { ...sec("parto"), titulo: "Parto / Aborto" }, sec("recien_nacido"),
+    { id: "puerperio", titulo: "Puerperio", icono: "bi-thermometer-half" }, sec("egreso"),
+  ] },
 ];
+
+const CSS_PASOS = `
+.cp-nav { display: flex; gap: 14px; overflow-x: auto; padding: 12px 14px; background: #fdf2f8; border-bottom: 1px solid #fbcfe8; scroll-snap-type: x proximity; }
+.cp-nav::-webkit-scrollbar { height: 6px; } .cp-nav::-webkit-scrollbar-thumb { background: #f9a8d4; border-radius: 3px; }
+.cp-grupo { flex: 0 0 auto; } .cp-grupo-t { font-size: 10.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #9d174d; margin: 0 0 6px 2px; }
+.cp-pasos { display: flex; gap: 6px; }
+.cp-paso { position: relative; display: flex; align-items: center; gap: 8px; min-width: 132px; padding: 7px 10px; border-radius: 10px; border: 1px solid #f5d0e6; background: #fff; text-align: left; cursor: pointer; scroll-snap-align: start; transition: all .15s; }
+.cp-paso:hover { border-color: #f472b6; box-shadow: 0 2px 8px rgba(219,39,119,.12); }
+.cp-paso.on { background: #db2777; border-color: #db2777; box-shadow: 0 4px 12px rgba(219,39,119,.3); }
+.cp-ic { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%; display: grid; place-items: center; background: #fce7f3; color: #db2777; font-size: 14px; }
+.cp-paso.lleno .cp-ic { background: #dcfce7; color: #16a34a; } .cp-paso.on .cp-ic { background: rgba(255,255,255,.22); color: #fff; }
+.cp-tit { font-size: 12.5px; font-weight: 600; color: #1f2937; line-height: 1.15; white-space: nowrap; }
+.cp-sub { font-size: 10.5px; color: #6b7280; white-space: nowrap; } .cp-paso.on .cp-tit, .cp-paso.on .cp-sub { color: #fff; }
+.cp-barra { height: 3px; border-radius: 2px; background: #f3f4f6; margin-top: 3px; overflow: hidden; } .cp-barra > i { display: block; height: 100%; background: #16a34a; }
+.cp-paso.on .cp-barra { background: rgba(255,255,255,.3); } .cp-paso.on .cp-barra > i { background: #fff; }
+.cp-al { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #facc15; color: #713f12; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
+.cp-resumen { min-width: 112px; align-self: flex-end; }
+.cp-sep { width: 1px; background: #fbcfe8; align-self: stretch; flex: 0 0 1px; }
+.cp-pasos { padding-top: 6px; } .cp-resumen { margin-top: 6px; }
+@media (min-width: 992px) {
+  .cp-nav { flex-wrap: wrap; overflow: visible; row-gap: 10px; }
+  .cp-sep { display: none; }
+  .cp-pasos { flex-wrap: wrap; }
+}
+`;
 
 /** Un campo de la hoja */
 function Campo({ c, v, onChange }) {
@@ -412,6 +441,22 @@ export default function ControlPrenatal({ paciente, prellenado = null }) {
   const edad = edadEn(paciente.fecha_nacimiento, fum || hoy);
   const diasFalta = fpp ? Math.round((Date.parse(fpp) - Date.parse(hoy)) / 86400000) : null;
 
+  // Avance de cada paso: datos llenos de la sección o cantidad de controles
+  const infoPaso = (id) => {
+    const s = SECCIONES.find((x) => x.id === id);
+    if (s) {
+      const total = s.grupos.reduce((a, g) => a + g.campos.length, 0);
+      const n = Object.entries(emb?.datos?.[id] || {}).filter(([, v]) => v !== "" && v != null).length + (id === "gestacion" && emb?.fum ? 1 : 0);
+      return { texto: n ? `${Math.min(n, total)} de ${total} datos` : "Sin llenar", pct: Math.round((Math.min(n, total) / total) * 100), lleno: n > 0 };
+    }
+    const lista = (emb?.controles || []).filter((c) => c.tipo === (id === "puerperio" ? "PUERPERIO" : "PRENATAL"));
+    if (id === "nutricion") {
+      const n = lista.filter((c) => Number(c.datos?.peso) > 0).length;
+      return { texto: n ? `${n} peso(s) en la gráfica` : "Sin pesos", lleno: n > 0 };
+    }
+    return { texto: lista.length ? `${lista.length} control(es)` : "Ninguno", lleno: lista.length > 0 };
+  };
+
   const nuevoEmbarazo = (
     <div className="d-flex flex-wrap gap-2 align-items-end">
       <div>
@@ -493,20 +538,41 @@ export default function ControlPrenatal({ paciente, prellenado = null }) {
         </div>
       </div>
 
-      {/* Pestañas */}
-      <div className="border-bottom px-2" style={{ overflowX: "auto" }}>
-        <ul className="nav nav-tabs border-0 flex-nowrap" style={{ minWidth: "max-content" }}>
-          {PESTANAS.map((p) => (
-            <li key={p.id} className="nav-item">
-              <button type="button" className={`nav-link small py-2 ${pest === p.id ? "active fw-semibold" : "text-muted"}`}
-                style={pest === p.id ? { color: ROSA } : undefined} onClick={() => cambiarPest(p.id)}>
-                <i className={`bi ${p.icono} me-1`} />{p.titulo}
-                {p.id === "resumen" && alertas.length > 0 && <span className="badge rounded-pill ms-1 text-dark" style={{ background: AMARILLO }}>{alertas.length}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {/* Pasos de la hoja */}
+      <style>{CSS_PASOS}</style>
+      <nav className="cp-nav" aria-label="Secciones de la historia perinatal">
+        <button type="button" className={`cp-paso cp-resumen ${pest === "resumen" ? "on" : ""}`} onClick={() => cambiarPest("resumen")}>
+          <span className="cp-ic"><i className="bi bi-speedometer2" /></span>
+          <span><span className="cp-tit d-block">Resumen</span><span className="cp-sub">{alertas.length ? `${alertas.length} alerta(s)` : "Sin alertas"}</span></span>
+          {alertas.length > 0 && <span className="cp-al">{alertas.length}</span>}
+        </button>
+        {GRUPOS_PASOS.map((g, gi) => (
+          <div key={g.titulo} className="d-flex gap-3">
+            <span className="cp-sep" />
+            <div className="cp-grupo">
+              <div className="cp-grupo-t"><i className={`bi ${g.icono} me-1`} />{g.titulo}</div>
+              <div className="cp-pasos">
+                {g.pasos.map((p, i) => {
+                  const info = infoPaso(p.id);
+                  const nAl = alertas.filter((a) => a.seccion === p.id).length;
+                  return (
+                    <button key={p.id} type="button" title={p.titulo}
+                      className={`cp-paso ${pest === p.id ? "on" : ""} ${info.lleno ? "lleno" : ""}`} onClick={() => cambiarPest(p.id)}>
+                      <span className="cp-ic">{info.lleno && pest !== p.id ? <i className="bi bi-check-lg" /> : <i className={`bi ${p.icono}`} />}</span>
+                      <span style={{ minWidth: 0 }}>
+                        <span className="cp-tit d-block">{gi * 5 + i + 1}. {p.titulo}</span>
+                        <span className="cp-sub d-block">{info.texto}</span>
+                        {info.pct != null && <span className="cp-barra d-block"><i style={{ width: `${info.pct}%` }} /></span>}
+                      </span>
+                      {nAl > 0 && <span className="cp-al" title={`${nAl} alerta(s)`}>{nAl}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ))}
+      </nav>
 
       <div className="card-body">
         {pest === "nuevo" && (
