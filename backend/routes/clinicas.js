@@ -1,4 +1,7 @@
 const router = require("express").Router();
+
+// Módulos que el SUPER_ADMIN puede encender en cualquier clínica aunque su tipo no los traiga
+const MODULOS_OPCIONALES = ["control_prenatal"];
 const pool   = require("../db");
 const { MODULOS_PAGO, modulosPago, activo } = require("../utils/modulosPago");
 const auth   = require("../middlewares/auth");
@@ -485,6 +488,22 @@ router.get("/:id/modulos-permisos", auth("SUPER_ADMIN"), async (req, res) => {
     for (const x of extrasCli) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
     modulos.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
 
+    // Módulos opcionales: se muestran en todas las clínicas (apagados si su tipo no los trae)
+    // para que el SUPER_ADMIN los pueda encender aunque la especialidad no los incluya.
+    const faltan = MODULOS_OPCIONALES.filter((k) => !modulos.some((m) => m.clave === k));
+    if (faltan.length) {
+      const [opc] = await pool.query(
+        `SELECT ms.id, ms.clave, ms.nombre, ms.icono, ms.ruta, ms.orden,
+                CASE WHEN cm.extra >= 1 THEN cm.habilitado ELSE 0 END AS habilitado_clinica
+         FROM modulos_sistema ms
+         LEFT JOIN clinica_modulos cm ON cm.clinica_id = ? AND cm.modulo_id = ms.id
+         WHERE ms.clave IN (?) AND ms.disponible = 1`,
+        [clinicaId, faltan]
+      );
+      modulos.push(...opc);
+      modulos.sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
+    }
+
     // Los de pago se muestran siempre (apagados si nunca se activaron)
     for (const x of await modulosPago(clinicaId)) if (!modulos.some((m) => m.clave === x.clave)) modulos.push(x);
 
@@ -521,6 +540,18 @@ router.put("/:id/modulos-permisos/clinica", auth("SUPER_ADMIN"), async (req, res
       `,
       [clinicaId, modulo_id, habilitado ? 1 : 0]
     );
+    // Módulo opcional que el tipo de clínica no trae: al encenderlo queda como «agregado» (extra)
+    if (habilitado) {
+      await pool.query(
+        `UPDATE clinica_modulos cm
+         INNER JOIN modulos_sistema ms ON ms.id = cm.modulo_id AND ms.clave IN (?)
+         INNER JOIN clinicas c ON c.id = cm.clinica_id
+         SET cm.extra = 1
+         WHERE cm.clinica_id = ? AND cm.modulo_id = ?
+           AND NOT EXISTS (SELECT 1 FROM tipo_clinica_modulos tcm WHERE tcm.tipo_id = c.tipo_id AND tcm.modulo_id = cm.modulo_id)`,
+        [MODULOS_OPCIONALES, clinicaId, modulo_id]
+      );
+    }
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
