@@ -135,8 +135,11 @@ function FormControl({ campos, inicial, fum, talla, onGuardar, onCancelar, guard
 }
 
 /** Tabla de controles con edición */
-function Controles({ emb, tipo, campos, fum, talla, recargar, puedeBorrar }) {
-  const [editando, setEditando] = useState(null); // null | "nuevo" | control
+function Controles({ emb, tipo, campos, fum, talla, recargar, puedeBorrar, prellenado }) {
+  // Desde la consulta: si todavía no hay control de hoy, el formulario se abre ya lleno
+  const hoyIso = ahoraLocalInput().slice(0, 10);
+  const hayHoy = (emb.controles || []).some((c) => c.tipo === tipo && c.fecha === hoyIso);
+  const [editando, setEditando] = useState(prellenado && !hayHoy ? "nuevo" : null); // null | "nuevo" | control
   const [guardando, setGuardando] = useState(false);
   const lista = (emb.controles || []).filter((c) => c.tipo === tipo);
   const guardar = async ({ fecha, datos }) => {
@@ -165,7 +168,7 @@ function Controles({ emb, tipo, campos, fum, talla, recargar, puedeBorrar }) {
       </div>
       {editando && (
         <FormControl key={editando === "nuevo" ? "nuevo" : editando.id} campos={campos} tipo={tipo} fum={fum} talla={talla}
-          inicial={editando === "nuevo" ? null : editando} guardando={guardando}
+          inicial={editando === "nuevo" ? (prellenado ? { datos: prellenado } : null) : editando} guardando={guardando}
           onGuardar={guardar} onCancelar={() => setEditando(null)} />
       )}
       {lista.length === 0 && !editando ? (
@@ -292,13 +295,17 @@ function Nutricion({ emb, fum, talla, onGuardarObs, guardando }) {
   );
 }
 
-export default function ControlPrenatal({ paciente }) {
+/**
+ * @param paciente   paciente (con sexo y fecha de nacimiento)
+ * @param prellenado (desde la consulta) datos para el control de hoy: peso, P.A., profesional, historia_id
+ */
+export default function ControlPrenatal({ paciente, prellenado = null }) {
   const { user } = useAuth();
   const hoy = ahoraLocalInput().slice(0, 10);
   const [lista, setLista] = useState(null);
   const [error, setError] = useState("");
   const [selId, setSelId] = useState(null);
-  const [pest, setPest] = useState("resumen");
+  const [pest, setPest] = useState(prellenado ? "controles" : "resumen");
   const [borrador, setBorrador] = useState({}); // datos de la sección en edición
   const [fumEdit, setFumEdit] = useState("");
   const [sucio, setSucio] = useState(false);
@@ -366,7 +373,7 @@ export default function ControlPrenatal({ paciente }) {
       const l = await cargar();
       setSelId(data.data?.id || l[0]?.id);
       setNuevaFum("");
-      setPest(nuevaFum ? "antecedentes" : "gestacion");
+      setPest(prellenado ? "controles" : nuevaFum ? "antecedentes" : "gestacion");
     } catch (e) { alert(motivo(e)); } finally { setCreando(false); }
   };
 
@@ -582,7 +589,7 @@ export default function ControlPrenatal({ paciente }) {
         )}
 
         {pest === "controles" && (
-          <Controles emb={emb} tipo="PRENATAL" campos={CAMPOS_CONTROL} fum={fum} talla={talla} recargar={cargar} puedeBorrar={puedeBorrar} />
+          <Controles key={emb.id} emb={emb} tipo="PRENATAL" campos={CAMPOS_CONTROL} fum={fum} talla={talla} recargar={cargar} puedeBorrar={puedeBorrar} prellenado={prellenado} />
         )}
         {pest === "puerperio" && (
           <Controles emb={emb} tipo="PUERPERIO" campos={CAMPOS_PUERPERIO} fum={fum} talla={talla} recargar={cargar} puedeBorrar={puedeBorrar} />

@@ -30,6 +30,8 @@ import DocumentosTab from "./DocumentosTab";
 import InsumosConsulta from "../../components/inventario/InsumosConsulta";
 import EcocardiogramaTab, { PrintEco } from "./EcocardiogramaTab";
 import NutricionTab from "./NutricionTab";
+import ControlPrenatal from "../../components/ControlPrenatal";
+import { nombreMedico } from "../../utils/medico";
 import { descargarBlob, compartirEnTelefono, imprimirHtml, errorDeBlob } from "../../utils/descargarPdf";
 import EsteticaTab from "./EsteticaTab";
 import EscalasPaliativosTab from "./EscalasPaliativosTab";
@@ -683,9 +685,24 @@ export default function Consulta() {
   const esDiabetes = modulos.some(m => m.clave === "control_seguimiento_dm1");
   const esEducacionDm = modulos.some(m => m.clave === "educacion_diabetes");
 
+  // Control prenatal: solo pacientes mujeres y personal clínico (igual que en el perfil)
+  const muestraEmbarazo = modulos.some(m => m.clave === "control_prenatal")
+    && (paciente?.sexo === "F" || paciente?.sexo === "OTRO")
+    && ["ADMIN", "MEDICO", "ENFERMERA", "SUPER_ADMIN"].includes(user?.tipo);
+  const prellenadoEmbarazo = (() => {
+    const [pas, pad] = String(vitals.pa || "").split("/").map((x) => x.trim());
+    const d = { profesional: nombreMedico(user) };
+    if (vitals.peso) d.peso = String(vitals.peso);
+    if (pas) d.pa_s = pas;
+    if (pad) d.pa_d = pad;
+    if (hid) d.historia_id = hid;
+    return d;
+  })();
+
   const TAB_LIST = [
     ...tabsEspecialidad(modulos),   // la especialidad de la clínica va primero y es la que se abre
     { id: "soap",         icon: "bi-clipboard2-pulse", label: "SOAP" },
+    ...(muestraEmbarazo ? [{ id: "embarazo", icon: "bi-heart-pulse", label: "Embarazo" }] : []),
     ...(modulos.some(m => m.clave === "hoja_analitica_nefrologia") ? [{ id: "hoja_nefro", icon: "bi-clipboard2-data", label: "Hoja analítica" }] : []),
     { id: "rx",           icon: "bi-capsule",          label: "Prescripción" },
     { id: "estudios",     icon: "bi-eyedropper",       label: "Estudios" },
@@ -1101,6 +1118,11 @@ export default function Consulta() {
               paciente={paciente}
               pacienteId={paciente?.id || pacId}
             />
+          )}
+
+          {/* ── Control prenatal ── */}
+          {tab === "embarazo" && muestraEmbarazo && paciente && (
+            <ControlPrenatal paciente={paciente} prellenado={prellenadoEmbarazo} />
           )}
 
           {/* ── Ecocardiograma (cardiología) ── */}

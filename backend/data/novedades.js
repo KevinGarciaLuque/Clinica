@@ -693,4 +693,14 @@ module.exports = [
     importante: true,
     modulos: ["control_prenatal"],
   },
+  {
+    clave: "control-prenatal-consulta",
+    version: "1.81",
+    titulo: "Control prenatal desde la consulta",
+    descripcion: "Al atender a una embarazada, la consulta tiene la pestaña «Embarazo»: el control prenatal de hoy se abre ya lleno con el peso y la presión que anotó en los signos vitales. Solo complete lo que falta y guarde.",
+    icono: "bi-heart-pulse",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["control_prenatal"],
+  },
 ];
