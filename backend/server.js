@@ -70,6 +70,21 @@ const streamTokenLimiter = rateLimit({
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
 
+// ===== Compresión de respuestas =====
+// Las respuestas JSON viajan comprimidas (gzip): pesan 5-10 veces menos y cargan más rápido,
+// sobre todo con internet lento o de teléfono. Las notificaciones en tiempo real (SSE) no se
+// comprimen, porque deben llegar al instante.
+{
+  const compression = require("compression");
+  app.use(compression({
+    filter: (req, res) => {
+      if (String(req.headers.accept || "").includes("text/event-stream")) return false;
+      if (String(res.getHeader("Content-Type") || "").includes("text/event-stream")) return false;
+      return compression.filter(req, res);
+    },
+  }));
+}
+
 // ===== Seguridad =====
 app.use(
   helmet({
