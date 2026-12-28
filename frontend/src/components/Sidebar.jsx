@@ -124,7 +124,7 @@ function SidebarIcon({ icon, style }) {
 }
 
 // Módulos que son funciones DENTRO de la consulta (pestañas), no ítems de menú.
-const MODULOS_NO_MENU = new Set(["cardiologia_ecocardiograma", "nutricion_consulta", "escalas_paliativos", "whatsapp_recordatorios"]);
+const MODULOS_NO_MENU = new Set(["cardiologia_ecocardiograma", "nutricion_consulta", "escalas_paliativos", "whatsapp_recordatorios", "control_prenatal"]);
 
 /** Convierte respuesta del API de módulos a items del sidebar */
 function modulosToItems(modulos) {

@@ -168,6 +168,7 @@ app.use("/api/caja", require("./routes/caja"));
 app.use("/api/finanzas", require("./routes/finanzas"));
 app.use("/api/sucursales", require("./routes/sucursales"));
 app.use("/api/nutricion", require("./routes/nutricion"));
+app.use("/api/perinatal", require("./routes/perinatal"));
 app.use("/api/paliativos", require("./routes/paliativos"));
 app.use("/api/estetica-datos", require("./routes/esteticaDatos"));
 app.use("/api/estetica-publico", require("./routes/esteticaPublico"));
@@ -1059,6 +1060,25 @@ const pool = require("./db");
       console.log("✅ [auto-migrate] módulo nutrición OK");
     } catch (e) {
       console.warn("⚠️  [auto-migrate] módulo nutrición:", e.message);
+    }
+
+    // Control prenatal (Historia Clínica Perinatal CLAP/OPS-OMS): pestaña «Embarazo» en el perfil
+    // de las pacientes. Se activa en las clínicas de Ginecología y Obstetricia; el SUPER_ADMIN
+    // puede activarlo en otras.
+    try {
+      await pool.query(
+        `INSERT IGNORE INTO modulos_sistema (clave, nombre, icono, ruta, disponible, orden, descripcion, para_normal, para_pediatrica)
+         VALUES ('control_prenatal', 'Control prenatal (CLAP)', 'bi-heart-pulse', '/pacientes', 1, 49, 'Historia clínica perinatal CLAP/OPS-OMS: embarazo, controles prenatales, parto, recién nacido e impresión', 1, 1)`
+      );
+      await pool.query(
+        `INSERT IGNORE INTO tipo_clinica_modulos (tipo_id, modulo_id)
+         SELECT tc.id, ms.id FROM tipos_clinica tc, modulos_sistema ms
+         WHERE ms.clave = 'control_prenatal' AND (tc.clave = 'ginecologia' OR LOWER(tc.nombre) LIKE '%obstetric%')`
+      );
+      await require("./routes/perinatal").asegurarTablas();
+      console.log("✅ [auto-migrate] módulo control prenatal OK");
+    } catch (e) {
+      console.warn("⚠️  [auto-migrate] módulo control prenatal:", e.message);
     }
 
     // Recordatorios por WhatsApp: se cobra aparte. Solo se registra el módulo; queda apagado

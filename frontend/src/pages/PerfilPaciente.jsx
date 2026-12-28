@@ -37,6 +37,7 @@ import { listarEstetica } from "../utils/esteticaDatos";
 import TarjetaDiabetes from "../components/TarjetaDiabetes";
 import EsteticaPaciente from "../components/EsteticaPaciente";
 import MedicosPaciente from "../components/MedicosPaciente";
+import ControlPrenatal from "../components/ControlPrenatal";
 import NotaEvolucionModal from "../components/NotaEvolucionModal";
 import { imprimirHojaEvolucion, htmlNotasEvolucion, notasDeConsulta } from "../utils/hojaEvolucion";
 import { htmlEstetica, htmlDerma } from "../utils/impresionConsulta";
@@ -138,7 +139,7 @@ export default function PerfilPaciente() {
   });
   
   // Pestaña activa
-  const VALID_TABS = ["datos", "diabetes", "endo_historia", "endo_seguimientos", "educacion", "historial", "evolucion", "historial_odonto", "hoja_nefrologia", "psicologia", "examenes", "cuenta", "estetica", "crecimiento", "vacunas", "eliminar"];
+  const VALID_TABS = ["datos", "diabetes", "endo_historia", "endo_seguimientos", "educacion", "historial", "evolucion", "historial_odonto", "hoja_nefrologia", "embarazo", "psicologia", "examenes", "cuenta", "estetica", "crecimiento", "vacunas", "eliminar"];
   const tabParam = searchParams.get("tab");
   // Pestaña inicial: "Evolución" en clínicas con consulta médica (recepción sigue
   // entrando a "Datos Generales", que es lo que más usa); si no, "Datos Generales"
@@ -960,6 +961,9 @@ export default function PerfilPaciente() {
     "consentimientos_esteticos", "seguimiento_postop", "biopsias_patologia"
   ].some(clave => tieneModulo(clave));
 
+  // Control prenatal: solo para pacientes mujeres (o con sexo «Otro»); nunca en varones
+  const esMujer = !!paciente && (paciente.sexo === "F" || paciente.sexo === "OTRO");
+
   const TABS_TODAS = [
     ...(tieneModulo("consulta")
       ? [{ key: "evolucion", label: "Evolución", short: "Evolución", icon: "bi-graph-up-arrow", color: "#2563eb" }]
@@ -989,6 +993,9 @@ export default function PerfilPaciente() {
     ...(tieneModulo("hoja_analitica_nefrologia")
       ? [{ key: "hoja_nefrologia", label: "Hoja Analítica", short: "Nefrología", icon: "bi-clipboard2-pulse",
           badge: hojaNefroColumnas.length > 0 ? hojaNefroColumnas.length : null, badgeColor: "#0891b2", color: "#0891b2" }]
+      : []),
+    ...(tieneModulo("control_prenatal") && esMujer && ["ADMIN", "MEDICO", "ENFERMERA", "SUPER_ADMIN"].includes(user?.tipo)
+      ? [{ key: "embarazo", label: "Embarazo", short: "Embarazo", icon: "bi-heart-pulse", color: "#db2777" }]
       : []),
     ...(tieneModulo("consulta_psicologica")
       ? [{ key: "psicologia", label: "Historia Psicológica", short: "Psicología", icon: "bi-activity", color: "#673AB7" }]
@@ -2326,6 +2333,10 @@ export default function PerfilPaciente() {
       {/* ─────────────────────────────────────────────────────── */}
       {/* TAB: HISTORIA PSICOLÓGICA */}
       {/* ─────────────────────────────────────────────────────── */}
+      {tab === "embarazo" && tieneModulo("control_prenatal") && esMujer && paciente && (
+        <ControlPrenatal paciente={paciente} />
+      )}
+
       {tab === "psicologia" && tieneModulo("consulta_psicologica") && (
         <HistorialPsicologico pacienteId={id} />
       )}

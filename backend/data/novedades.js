@@ -683,4 +683,14 @@ module.exports = [
     importante: false,
     modulos: ["whatsapp_recordatorios"],
   },
+  {
+    clave: "control-prenatal-clap",
+    version: "1.80",
+    titulo: "Control prenatal (Historia Perinatal CLAP)",
+    descripcion: "En el perfil de las pacientes mujeres hay una pestaña «Embarazo» con la Historia Clínica Perinatal CLAP/OPS-OMS: FPP y semanas calculadas solas, controles prenatales, gráfica de estado nutricional, alertas en amarillo, parto, recién nacido y egreso. El botón «Imprimir historia perinatal» la saca completa.",
+    icono: "bi-heart-pulse",
+    audiencia: "MEDICOS",
+    importante: true,
+    modulos: ["control_prenatal"],
+  },
 ];
