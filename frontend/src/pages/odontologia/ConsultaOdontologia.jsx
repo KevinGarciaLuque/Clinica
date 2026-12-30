@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import api from "../../api/api";
@@ -16,7 +16,6 @@ import {
   PLAN_FASES_DEFAULT
 } from "./constantes_odontologia";
 
-const Odontograma3D = lazy(() => import("./Odontograma3D"));
 
 // ─── Paleta naranja odontología ───────────────────────────────────────────────
 const COLOR = '#FF9800';
@@ -892,7 +891,7 @@ export default function ConsultaOdontologia() {
                   <h3 style={{ margin: 0, color: COLOR_D, fontSize: 16 }}>Odontograma del paciente</h3>
                   {/* Toggle 2D / 3D */}
                   <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden', border: `1px solid ${BORDER}` }}>
-                    {[['2d','Ilustrado'],['3d','3D Interactivo']].map(([mode, label]) => (
+                    {[['2d','Ilustrado'],['3d','Arcada 3D']].map(([mode, label]) => (
                       <button key={mode}
                         onClick={() => setOdoView(mode)}
                         style={{
@@ -922,14 +921,8 @@ export default function ConsultaOdontologia() {
                   edad={paciente?.fecha_nacimiento ? dayjs().diff(dayjs(paciente.fecha_nacimiento), 'year') : null} />
               )}
               {odoView === '3d' && (
-                <Suspense fallback={
-                  <div style={{ textAlign:'center', padding: 60, color:'#94a3b8' }}>
-                    Cargando odontograma 3D...
-                  </div>
-                }>
-                  <Odontograma3D value={odontograma} onChange={setOdontograma}
-                    edad={paciente?.fecha_nacimiento ? dayjs().diff(dayjs(paciente.fecha_nacimiento), 'year') : null} />
-                </Suspense>
+                <Odontograma vista="arcada" value={odontograma} onChange={setOdontograma}
+                  edad={paciente?.fecha_nacimiento ? dayjs().diff(dayjs(paciente.fecha_nacimiento), 'year') : null} />
               )}
             </div>
           )}

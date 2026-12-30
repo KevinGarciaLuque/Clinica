@@ -723,4 +723,14 @@ module.exports = [
     importante: false,
     modulos: ["consulta_odontologica"],
   },
+  {
+    clave: "odontograma-arcada-3d",
+    version: "1.84",
+    titulo: "Arcada 3D con dientes reales",
+    descripcion: "El botón «Arcada 3D» del odontograma muestra la dentadura en forma de herradura con los mismos dientes ilustrados y todo lo diagnosticado. Se gira arrastrando, tiene vistas de frente, de lado y de las caras de masticar, y se abre en pantalla completa. Funciona en cualquier computadora o teléfono.",
+    icono: "bi-badge-3d",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["consulta_odontologica"],
+  },
 ];

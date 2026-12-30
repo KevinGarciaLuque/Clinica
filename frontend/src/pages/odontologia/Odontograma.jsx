@@ -1,4 +1,4 @@
-import { useState, useCallback, useId, useMemo, useRef, Fragment } from "react";
+import { useState, useCallback, useId, useMemo, useRef, useEffect, Fragment } from "react";
 import {
   CONDITIONS, UPPER_TEETH, LOWER_TEETH, UPPER_TEMPORAL_ROW, LOWER_TEMPORAL_ROW, TEMPORAL_TEETH,
   esTemporal, toothType, DX_RAPIDOS,
@@ -20,12 +20,25 @@ import oclIncisivo from "../../assets/odontograma/ocl-incisivo.webp";
 import oclCanino from "../../assets/odontograma/ocl-canino.webp";
 import oclPremolar from "../../assets/odontograma/ocl-premolar.webp";
 import oclMolar from "../../assets/odontograma/ocl-molar.webp";
+import linSupIncisivo from "../../assets/odontograma/lin-sup-incisivo.webp";
+import linSupCanino from "../../assets/odontograma/lin-sup-canino.webp";
+import linSupPremolar from "../../assets/odontograma/lin-sup-premolar.webp";
+import linSupMolar from "../../assets/odontograma/lin-sup-molar.webp";
+import linInfIncisivo from "../../assets/odontograma/lin-inf-incisivo.webp";
+import linInfCanino from "../../assets/odontograma/lin-inf-canino.webp";
+import linInfPremolar from "../../assets/odontograma/lin-inf-premolar.webp";
+import linInfMolar from "../../assets/odontograma/lin-inf-molar.webp";
 
 // ─── Ilustraciones (vista vestibular y oclusal) ───────────────────────────────
 const IMG = {
   sup: { incisor: supIncisivo, canine: supCanino, premolar: supPremolar, molar: supMolar },
   inf: { incisor: infIncisivo, canine: infCanino, premolar: infPremolar, molar: infMolar },
   ocl: { incisor: oclIncisivo, canine: oclCanino, premolar: oclPremolar, molar: oclMolar },
+};
+// Cara lingual / palatina (la de atrás), para cuando se gira la arcada 3D
+const IMG_LINGUAL = {
+  sup: { incisor: linSupIncisivo, canine: linSupCanino, premolar: linSupPremolar, molar: linSupMolar },
+  inf: { incisor: linInfIncisivo, canine: linInfCanino, premolar: linInfPremolar, molar: linInfMolar },
 };
 // Proporción ancho/alto de cada ilustración
 const ASP = {
@@ -148,7 +161,7 @@ function Vestibular({ num, cx, y, h, t, sel, onSelect }) {
 }
 
 // Dibujos de hallazgos sobre la vista vestibular (van encima de la encía)
-function Hallazgos({ num, cx, y, h, t }) {
+function Hallazgos({ num, cx, y, h, t, cara = "vestibular" }) {
   if (!t) return null;
   const sup = esSuperior(num);
   const arco = sup ? "sup" : "inf";
@@ -206,7 +219,7 @@ function Hallazgos({ num, cx, y, h, t }) {
     const yb = sup ? cy1 - 4 : cy0 + 4;
     els.push(<line key="pte" x1={cx - w / 2 - 3} y1={yb} x2={cx + w / 2 + 3} y2={yb} stroke="#0e7490" strokeWidth={3.2} strokeLinecap="round" opacity={0.85} />);
   }
-  const v = t.v;
+  const v = cara === "lingual" ? t.p : t.v;
   if (v === "caries") {
     const icd = Number(t.icdas?.v ?? 3);
     const r = Math.max(2.5, w * (0.07 + icd * 0.025));
@@ -342,6 +355,243 @@ function Arcada({ sup, inf, sc, titulo, value, selected, uid, tool, readOnly, on
           );
         }))}
       </svg>
+    </div>
+  );
+}
+
+// ─── Arcada 3D: los mismos dientes ilustrados, acomodados en forma de herradura ───
+// Se arma con transformaciones 3D del navegador (sin WebGL), así funciona en cualquier equipo.
+function geoArco(nums, arco, h, ratio) {
+  const ws = nums.map((n) => anchoImg(n, arco, h) + 4);
+  const total = ws.reduce((a, b) => a + b, 0);
+  const N = 400, lens = [0], ts = [-1];
+  let L = 0, px = -1, pz = 0;
+  for (let i = 1; i <= N; i++) {
+    const t = -1 + (2 * i) / N, z = ratio * (1 - t * t);
+    L += Math.hypot(t - px, z - pz); px = t; pz = z;
+    lens.push(L); ts.push(t);
+  }
+  const A = total / L;
+  let acc = 0;
+  const dientes = nums.map((num, i) => {
+    const w = ws[i];
+    const s = ((acc + w / 2) / total) * L;
+    acc += w;
+    let k = 1; while (k < N && lens[k] < s) k++;
+    const f = (s - lens[k - 1]) / (lens[k] - lens[k - 1] || 1);
+    const t = ts[k - 1] + (ts[k] - ts[k - 1]) * f;
+    const dx = 1, dz = -2 * ratio * t, m = Math.hypot(dx, dz);
+    const ang = (Math.atan2(-dz / m, dx / m) * 180) / Math.PI;
+    return { num, w, x: A * t, z: A * ratio * (1 - t * t), ang };
+  });
+  return { dientes, ancho: 2 * A, fondo: A * ratio };
+}
+
+const VISTAS_3D = [
+  { id: "frente", label: "Frente", icon: "bi-emoji-smile", rx: -8, ry: 0 },
+  { id: "arriba", label: "Oclusal inferior", icon: "bi-arrow-down-circle", rx: -70, ry: 0, solo: "inf" },
+  { id: "abajo", label: "Oclusal superior", icon: "bi-arrow-up-circle", rx: 70, ry: 0, solo: "sup" },
+  { id: "der", label: "Lado derecho", icon: "bi-arrow-left-circle", rx: -12, ry: 58 },
+  { id: "izq", label: "Lado izquierdo", icon: "bi-arrow-right-circle", rx: -12, ry: -58 },
+];
+
+function encia1(W, h, sup) {
+  const cej = sup ? h * (1 - CORONA.sup) : h * CORONA.inf;
+  const pap = sup ? cej + 9 : cej - 9, mid = sup ? cej - 5 : cej + 5, borde = sup ? cej - 26 : cej + 26;
+  return `M0,${borde} L0,${pap} Q${W / 2},${2 * mid - pap} ${W},${pap} L${W},${borde} Z`;
+}
+
+function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl }) {
+  const { num, w: W, x, z, ang } = d;
+  const arco = sup ? "sup" : "inf";
+  const tipo = toothType(num);
+  const yTop = sup ? -h - 7 : 7;
+  const s = Math.max(16, Math.min(W - 6, OCL * (h / BH)) * (tipo === "molar" ? 1 : tipo === "premolar" ? 0.88 : 0.8));
+  const est = estadoDe(t);
+  const lingual = IMG_LINGUAL[arco]?.[tipo];
+  const iw = anchoImg(num, arco, h);
+  const cara = { position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" };
+  return (
+    <div className="odg3-diente" style={{ width: W, height: h, transform: `translate3d(${x - W / 2}px,${yTop}px,${z}px) rotateY(${ang}deg)` }}>
+      {/* Cara vestibular (frente) */}
+      <div style={cara}>
+        <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ overflow: "visible", display: "block" }}>
+          <Vestibular num={num} cx={W / 2} y={0} h={h} t={t} sel={sel} onSelect={onSelect} />
+          <path d={encia1(W, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} pointerEvents="none" />
+          <Hallazgos num={num} cx={W / 2} y={0} h={h} t={t} />
+        </svg>
+      </div>
+      {/* Cara lingual / palatina (atrás) */}
+      <div style={{ ...cara, transform: "rotateY(180deg)" }} onClick={() => onSelect(num)}>
+        <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ display: "block", cursor: "pointer" }}>
+          <g opacity={est === "ausente" ? 0.13 : 1} transform={ladoDerecho(num) ? `translate(${W},0) scale(-1,1)` : undefined}>
+            <image href={lingual || IMG[arco][tipo]} x={(W - iw) / 2} y={0} width={iw} height={h} preserveAspectRatio="none" />
+          </g>
+          <path d={encia1(W, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} pointerEvents="none" />
+          <Hallazgos num={num} cx={W / 2} y={0} h={h} t={t} cara="lingual" />
+        </svg>
+      </div>
+      {/* Vista oclusal, acostada sobre el borde de la corona */}
+      {mostrarOcl && est !== "ausente" && (
+        <div className="odg3-ocl" style={{
+          width: s, height: s,
+          transform: `translate3d(${(W - s) / 2}px,${(sup ? h : 0) - s / 2}px,${-s / 2 - 1}px) rotateX(${sup ? -90 : 90}deg)`,
+        }}>
+          <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ display: "block", overflow: "visible" }}>
+            <Oclusal num={num} x={0} y={0} s={s} t={t} uid={`${uid}-a3`} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
+          </svg>
+        </div>
+      )}
+      <div className={`odg3-num ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }} onClick={() => onSelect(num)}>{num}</div>
+      <div className={`odg3-num atras ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }} onClick={() => onSelect(num)}>{num}</div>
+    </div>
+  );
+}
+
+function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSelect }) {
+  const [capa, setCapa] = useState("perm");
+  const temporal = modo === "temporal" || (modo === "mixta" && capa === "temp");
+  const sc = temporal ? 0.8 : 1;
+  const h = BH * sc;
+  const sup = temporal ? UPPER_TEMPORAL_ROW.filter(Boolean) : UPPER_TEETH;
+  const inf = temporal ? LOWER_TEMPORAL_ROW.filter(Boolean) : LOWER_TEETH;
+  const gS = useMemo(() => geoArco(sup, "sup", h, 0.86), [sup, h]);
+  const gI = useMemo(() => geoArco(inf, "inf", h, 0.84), [inf, h]);
+  const [rot, setRot] = useState({ rx: -24, ry: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [verSup, setVerSup] = useState(true);
+  const [verInf, setVerInf] = useState(true);
+  const [arrastrando, setArrastrando] = useState(false);
+  const [full, setFull] = useState(false);
+  const [ancho, setAncho] = useState(900);
+  const [altoFull, setAltoFull] = useState(600);
+  const raiz = useRef(null), escena = useRef(null), drag = useRef(null), movido = useRef(false);
+
+  useEffect(() => {
+    const el = escena.current; if (!el) return undefined;
+    const ro = new ResizeObserver(([e]) => setAncho(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Zoom con la rueda del mouse (sin mover la página)
+  useEffect(() => {
+    const el = escena.current; if (!el) return undefined;
+    const rueda = (e) => { e.preventDefault(); setZoom((z) => Math.min(2.6, Math.max(0.5, z * (e.deltaY < 0 ? 1.08 : 0.93)))); };
+    el.addEventListener("wheel", rueda, { passive: false });
+    return () => el.removeEventListener("wheel", rueda);
+  }, []);
+  // Pantalla completa
+  useEffect(() => {
+    const salir = () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) setFull(false); };
+    const esc = (e) => { if (e.key === "Escape") setFull(false); };
+    document.addEventListener("fullscreenchange", salir);
+    document.addEventListener("webkitfullscreenchange", salir);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("fullscreenchange", salir);
+      document.removeEventListener("webkitfullscreenchange", salir);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!full) return undefined;
+    const medir = () => setAltoFull(Math.max(320, Math.round(window.innerHeight - (escena.current?.getBoundingClientRect().top ?? 120) - 16)));
+    medir();
+    const t1 = setTimeout(medir, 150), t2 = setTimeout(medir, 500);
+    window.addEventListener("resize", medir);
+    return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener("resize", medir); };
+  }, [full]);
+  const togglePantalla = () => {
+    const el = raiz.current;
+    const nativo = document.fullscreenElement || document.webkitFullscreenElement;
+    if (full) { if (nativo) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); setFull(false); return; }
+    const pedir = el?.requestFullscreen || el?.webkitRequestFullscreen;
+    if (pedir) { try { const r = pedir.call(el); if (r?.catch) r.catch(() => {}); } catch { /* sin pantalla completa nativa */ } }
+    setFull(true);
+  };
+
+  // Girar arrastrando (mouse o dedo)
+  const onDown = (e) => {
+    if (e.button != null && e.button !== 0) return;
+    drag.current = { x: e.clientX, y: e.clientY, rx: rot.rx, ry: rot.ry };
+    movido.current = false;
+    const mover = (ev) => {
+      const dd = drag.current; if (!dd) return;
+      const dx = ev.clientX - dd.x, dy = ev.clientY - dd.y;
+      if (!movido.current && Math.hypot(dx, dy) > 5) { movido.current = true; setArrastrando(true); }
+      if (movido.current) setRot({ ry: dd.ry + dx * 0.35, rx: Math.max(-85, Math.min(85, dd.rx - dy * 0.3)) });
+    };
+    const soltar = () => {
+      drag.current = null; setArrastrando(false);
+      window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltar);
+    };
+    window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltar);
+  };
+  const elegir = (num, keep) => { if (movido.current) return; onSelect(num, keep); };
+  const surf = (num, sk) => { if (movido.current) return; onSurface(num, sk); };
+
+  const altoBase = ancho < 600 ? 340 : 560;
+  const alto = full ? altoFull : altoBase;
+  const fit = Math.min(1.35, (ancho - 30) / (gS.ancho + 90), (alto - 30) / (h * 2 + 160));
+  const escala = fit * zoom;
+  const centroZ = (gS.fondo + gI.fondo) / 4;
+  // Desde arriba se ven las caras oclusales; de frente no hacen falta
+  const mostrarOcl = Math.abs(rot.rx) > 18;
+
+  return (
+    <div ref={raiz} className={`odg3 ${full ? "full" : ""}`}>
+      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-g3S`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#f3a9b5" stopOpacity="0.85" /><stop offset="1" stopColor="#e07489" stopOpacity="0.98" />
+          </linearGradient>
+          <linearGradient id={`${uid}-g3I`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0" stopColor="#f3a9b5" stopOpacity="0.85" /><stop offset="1" stopColor="#e07489" stopOpacity="0.98" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <div className="odg3-bar">
+        {modo === "mixta" && (
+          <div className="odg-denticion">
+            <button type="button" className={!temporal ? "on" : ""} onClick={() => setCapa("perm")}>Permanentes</button>
+            <button type="button" className={temporal ? "on" : ""} onClick={() => setCapa("temp")}>Temporales</button>
+          </div>
+        )}
+        <div className="odg3-vistas">
+          {VISTAS_3D.map((v) => (
+            <button key={v.id} type="button" title={v.label} onClick={() => { setRot({ rx: v.rx, ry: v.ry }); setVerSup(v.solo !== "inf"); setVerInf(v.solo !== "sup"); }}><i className={`bi ${v.icon}`} /><span>{v.label}</span></button>
+          ))}
+        </div>
+        <div className="odg3-vistas">
+          <button type="button" className={verSup ? "on" : ""} onClick={() => setVerSup((x) => !x || !verInf)}>Superior</button>
+          <button type="button" className={verInf ? "on" : ""} onClick={() => setVerInf((x) => !x || !verSup)}>Inferior</button>
+        </div>
+        <div className="odg3-vistas">
+          <button type="button" title="Alejar" onClick={() => setZoom((z) => Math.max(0.5, z / 1.2))}><i className="bi bi-zoom-out" /></button>
+          <button type="button" title="Acercar" onClick={() => setZoom((z) => Math.min(2.6, z * 1.2))}><i className="bi bi-zoom-in" /></button>
+          <button type="button" title="Restablecer" onClick={() => { setRot({ rx: -24, ry: 0 }); setZoom(1); }}><i className="bi bi-arrow-counterclockwise" /></button>
+        </div>
+      </div>
+      <div ref={escena} className="odg3-escena" style={{ height: alto, cursor: arrastrando ? "grabbing" : "grab" }} onPointerDown={onDown}>
+        <div className="odg3-stage" style={{
+          transform: `scale(${escala}) rotateX(${rot.rx}deg) rotateY(${rot.ry}deg) translateZ(${-centroZ}px)`,
+          transition: arrastrando ? "none" : "transform .55s cubic-bezier(.2,.7,.2,1)",
+        }}>
+          {verSup && gS.dientes.map((d) => (
+            <Diente3D key={d.num} d={d} sup h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
+              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} />
+          ))}
+          {verInf && gI.dientes.map((d) => (
+            <Diente3D key={d.num} d={d} sup={false} h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
+              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} />
+          ))}
+        </div>
+        <button type="button" className="odg3-full" onClick={togglePantalla} onPointerDown={(e) => e.stopPropagation()}
+          title={full ? "Salir de pantalla completa (Esc)" : "Pantalla completa"} aria-label={full ? "Salir de pantalla completa" : "Pantalla completa"}>
+          <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} />
+        </button>
+        <div className="odg3-ayuda">Arrastre para girar · rueda o botones para acercar · toque un diente para ver su ficha</div>
+      </div>
     </div>
   );
 }
@@ -523,7 +773,7 @@ function modoInicial(value, edad) {
   return "permanente";
 }
 
-export default function Odontograma({ value = {}, onChange, readOnly = false, edad = null }) {
+export default function Odontograma({ value = {}, onChange, readOnly = false, edad = null, vista = "plano" }) {
   const uid = useId().replace(/:/g, "");
   const [modo, setModo] = useState(() => modoInicial(value, edad));
   const [selected, setSelected] = useState(null);
@@ -617,10 +867,12 @@ export default function Odontograma({ value = {}, onChange, readOnly = false, ed
 
       <div className={`odg-layout ${selected ? "con-panel" : ""}`}>
         <div className="odg-chart">
-          {arcadas.map((a) => (
+          {vista === "arcada" ? (
+            <Arcada3D modo={modo} value={value} selected={selected} uid={uid} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
+          ) : arcadas.map((a) => (
             <Arcada key={a.key} titulo={a.titulo} sup={a.sup} inf={a.inf} sc={a.sc} value={value} selected={selected} uid={uid} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
           ))}
-          <div className="odg-hint"><i className="bi bi-arrows-expand-vertical me-1" />En el teléfono puedes deslizar el odontograma de lado. Toca un diente para diagnosticarlo.</div>
+          {vista !== "arcada" && <div className="odg-hint"><i className="bi bi-arrows-expand-vertical me-1" />En el teléfono puedes deslizar el odontograma de lado. Toca un diente para diagnosticarlo.</div>}
         </div>
         {selected && (
           <div ref={panelRef} className="odg-panel-wrap">
@@ -755,4 +1007,23 @@ const CSS = `
   .odg-tabla td::before{content:attr(data-l);font-size:10.5px;font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;padding-top:2px}
   .odg-surf{grid-template-columns:26px minmax(0,1fr) 118px}
 }
+.odg3{position:relative}
+.odg3.full{position:fixed;inset:0;z-index:3000;background:#f8fafc;padding:10px 12px;overflow:auto}
+.odg3-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:2px 4px 8px}
+.odg3-vistas{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px}
+.odg3-vistas button{border:0;background:transparent;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;color:${MUTED};cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.odg3-vistas button:hover{background:#fff;color:${INK}}
+.odg3-vistas button.on{background:#fff;color:${INK};box-shadow:0 1px 3px rgba(15,23,42,.12)}
+@media (max-width:760px){.odg3-vistas button span{display:none}}
+.odg3-escena{position:relative;overflow:hidden;border-radius:14px;perspective:1700px;perspective-origin:50% 45%;touch-action:none;user-select:none;
+  background:radial-gradient(ellipse at 50% 40%,#ffffff 0%,#f1f5f9 60%,#e2e8f0 100%);border:1px solid ${LINEA}}
+.odg3-stage{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.odg3-diente{position:absolute;left:0;top:0;transform-style:preserve-3d}
+.odg3-ocl{position:absolute;left:0;top:0}
+.odg3-num{position:absolute;left:50%;transform:translateX(-50%);backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:10px;font-weight:700;color:${MUTED};padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
+.odg3-num.atras{transform:translateX(-50%) rotateY(180deg)}
+.odg3-num.marca{color:${INK}}
+.odg3-num.on{background:${ACENTO};color:#fff}
+.odg3-full{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:10px;border:1px solid ${LINEA};background:rgba(255,255,255,.9);color:${INK};font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.12)}
+.odg3-ayuda{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:11px;color:#94a3b8;pointer-events:none}
 `;
