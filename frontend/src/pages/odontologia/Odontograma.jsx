@@ -1,424 +1,758 @@
-import { useState, useCallback } from "react";
-import { CONDITIONS, UPPER_TEETH, LOWER_TEETH, UPPER_TEMPORAL_ROW, LOWER_TEMPORAL_ROW, TEMPORAL_TEETH, esTemporal, SURFACE_LABEL, toothType } from "./constantes_odontologia";
+import { useState, useCallback, useId, useMemo, useRef, Fragment } from "react";
+import {
+  CONDITIONS, UPPER_TEETH, LOWER_TEETH, UPPER_TEMPORAL_ROW, LOWER_TEMPORAL_ROW, TEMPORAL_TEETH,
+  esTemporal, toothType, DX_RAPIDOS,
+} from "./constantes_odontologia";
+import {
+  SUPERFICIES, SUPERFICIE_CORTA, CONDICIONES_PIEZA, ESTADOS, RAICES, ICDAS, nombreDiente, esSuperior,
+  ladoDerecho, estadoDe, tieneCond, raizDe, tieneHallazgos, resumenSuperficies, indicesCaries,
+} from "./odontogramaDatos";
 
-// ─── Dimensiones del SVG ──────────────────────────────────────────────────────
-const TW = 38;   // tooth width (px)
-const TH = 46;   // tooth height (px)
-const GX = 2;    // gap between teeth
-const MG = 10;   // midline gap
-const AG = 30;   // arch gap (between upper/lower arches)
-const NL = 13;   // height reserved for tooth number label
+import supIncisivo from "../../assets/odontograma/sup-incisivo.webp";
+import supCanino from "../../assets/odontograma/sup-canino.webp";
+import supPremolar from "../../assets/odontograma/sup-premolar.webp";
+import supMolar from "../../assets/odontograma/sup-molar.webp";
+import infIncisivo from "../../assets/odontograma/inf-incisivo.webp";
+import infCanino from "../../assets/odontograma/inf-canino.webp";
+import infPremolar from "../../assets/odontograma/inf-premolar.webp";
+import infMolar from "../../assets/odontograma/inf-molar.webp";
+import oclIncisivo from "../../assets/odontograma/ocl-incisivo.webp";
+import oclCanino from "../../assets/odontograma/ocl-canino.webp";
+import oclPremolar from "../../assets/odontograma/ocl-premolar.webp";
+import oclMolar from "../../assets/odontograma/ocl-molar.webp";
 
-// Inner occlusal region boundaries (trapezoid cutout inside the tooth box)
-const IX = 10, IY = 13, IW = 18, IH = 20;  // x, y, width, height of center surface
-
-const PAD_L = 6;  // left padding
-const TOP_Y = 18; // y-position of upper arch
-
-// Compute x position for tooth index 0–15 (8 per half-arch)
-function toothX(i) {
-  const mid = i >= 8 ? MG : 0;
-  return PAD_L + i * (TW + GX) + mid;
-}
-
-const SVG_W = PAD_L * 2 + 16 * TW + 15 * GX + MG;
-const SVG_H = TOP_Y + TH + NL + AG + TH + NL + 8;
-
-// ─── Surface polygon points for a TW×TH tooth box ───────────────────────────
-const S = {
-  top:    `0,0 ${TW},0 ${IX+IW},${IY} ${IX},${IY}`,
-  bottom: `0,${TH} ${TW},${TH} ${IX+IW},${IY+IH} ${IX},${IY+IH}`,
-  left:   `0,0 ${IX},${IY} ${IX},${IY+IH} 0,${TH}`,
-  right:  `${TW},0 ${IX+IW},${IY} ${IX+IW},${IY+IH} ${TW},${TH}`,
+// ─── Ilustraciones (vista vestibular y oclusal) ───────────────────────────────
+const IMG = {
+  sup: { incisor: supIncisivo, canine: supCanino, premolar: supPremolar, molar: supMolar },
+  inf: { incisor: infIncisivo, canine: infCanino, premolar: infPremolar, molar: infMolar },
+  ocl: { incisor: oclIncisivo, canine: oclCanino, premolar: oclPremolar, molar: oclMolar },
 };
+// Proporción ancho/alto de cada ilustración
+const ASP = {
+  sup: { incisor: 118 / 300, canine: 101 / 300, premolar: 116 / 300, molar: 165 / 300 },
+  inf: { incisor: 103 / 300, canine: 102 / 300, premolar: 111 / 300, molar: 163 / 300 },
+};
+// Altura de la corona dentro de la ilustración (desde el borde incisal/oclusal)
+const CORONA = { sup: 0.43, inf: 0.40 };
+
+const ACENTO = "#ea7a0b";
+const INK = "#0f172a";
+const MUTED = "#64748b";
+const LINEA = "#e2e8f0";
+
+const BH = 112;       // alto de un diente permanente en vista vestibular
+const OCL = 40;       // tamaño máximo de la vista oclusal
+const GAP = 3;        // espacio entre dientes
+const MID = 14;       // espacio extra en la línea media
+const PADX = 14;
 
 function initTooth() {
-  return { v: 'sano', p: 'sano', m: 'sano', d: 'sano', o: 'sano', ausente: false, nota: '' };
+  return { v: "sano", p: "sano", m: "sano", d: "sano", o: "sano", ausente: false, nota: "" };
 }
 
-// ─── Single tooth SVG rendering ───────────────────────────────────────────────
-function ToothShape({ num, data, isSelected, isUpper, activeCond, readOnly, onSurface, onSelect }) {
+function factorAncho(num) {
+  const p = Number(num) % 10;
+  if (esTemporal(num)) return p === 2 ? 0.9 : p === 4 ? 0.84 : 1;
+  if (p === 2) return 0.88;
+  if (p === 8) return 0.9;
+  if (p === 7) return 0.95;
+  return 1;
+}
+const anchoImg = (num, arco, h) => h * ASP[arco][toothType(num)] * factorAncho(num);
+
+// ─── Geometría de las 5 superficies dentro de un cuadro s×s ───────────────────
+function poligonos(s) {
+  const a = s * 0.3, b = s * 0.7;
+  return {
+    top: `0,0 ${s},0 ${b},${a} ${a},${a}`,
+    bottom: `0,${s} ${s},${s} ${b},${b} ${a},${b}`,
+    left: `0,0 ${a},${a} ${a},${b} 0,${s}`,
+    right: `${s},0 ${b},${a} ${b},${b} ${s},${s}`,
+    center: `${a},${a} ${b},${a} ${b},${b} ${a},${b}`,
+  };
+}
+function mapaSuperficies(num) {
+  const sup = esSuperior(num), der = ladoDerecho(num);
+  return { top: sup ? "v" : "p", bottom: sup ? "p" : "v", left: der ? "d" : "m", right: der ? "m" : "d", center: "o" };
+}
+
+// ─── Vista oclusal con superficies clicables ──────────────────────────────────
+function Oclusal({ num, x, y, s, t, uid, tool, readOnly, onSurface, onSelect }) {
   const [hov, setHov] = useState(null);
-  const t = data || initTooth();
-
-  // For upper teeth: top surface = vestibular (V), bottom = palatino (P)
-  // For lower teeth: top surface = lingual (P), bottom = vestibular (V)
-  // Left/Right = M/D depending on arch side (but we keep simplified: left='m', right='d')
-  const surfaceKey = {
-    top:    isUpper ? 'v' : 'p',
-    bottom: isUpper ? 'p' : 'v',
-    left:   'm',
-    right:  'd',
-    center: 'o',
-  };
-
-  const fill = (sk) => {
-    const key = t[sk] || 'sano';
-    const c   = CONDITIONS[key] || CONDITIONS.sano;
-    return c.fill;
-  };
-  const stroke = (sk) => {
-    const key = t[sk] || 'sano';
-    const c   = CONDITIONS[key] || CONDITIONS.sano;
-    return c.stroke;
-  };
-
-  const selBorder = isSelected ? '#FF9800' : '#475569';
-  const selWidth  = isSelected ? 2 : 0.8;
-
-  const handleSurf = (e, pos) => {
-    e.stopPropagation();
-    if (readOnly || t.ausente) return;
-    onSurface(num, surfaceKey[pos]);
-  };
-
-  const cursor = readOnly ? 'default' : 'pointer';
-
-  if (t.ausente) {
-    return (
-      <g onClick={() => onSelect(num)} style={{ cursor }}>
-        <rect x={0} y={0} width={TW} height={TH} rx={4}
-          fill="#f1f5f9" stroke={selBorder} strokeWidth={selWidth} />
-        {/* X mark */}
-        <line x1={6} y1={6} x2={TW-6} y2={TH-6} stroke="#94a3b8" strokeWidth={1.8} />
-        <line x1={TW-6} y1={6} x2={6} y2={TH-6} stroke="#94a3b8" strokeWidth={1.8} />
+  const tipo = toothType(num);
+  const est = estadoDe(t);
+  const ausente = est === "ausente";
+  const mapa = mapaSuperficies(num);
+  const pol = poligonos(s);
+  const clip = `${uid}-c${num}-${Math.round(s)}`;
+  const flipX = !ladoDerecho(num), flipY = !esSuperior(num);
+  const tf = `translate(${flipX ? s : 0},${flipY ? s : 0}) scale(${flipX ? -1 : 1},${flipY ? -1 : 1})`;
+  const pintar = !readOnly && !ausente && tool && tool !== "ver";
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <defs><clipPath id={clip}><circle cx={s / 2} cy={s / 2} r={s / 2 - 0.5} /></clipPath></defs>
+      <g transform={tf} opacity={ausente ? 0.18 : est === "incluido" || est === "sin_erupcionar" ? 0.5 : 1}>
+        <image href={IMG.ocl[tipo]} x={0} y={0} width={s} height={s} preserveAspectRatio="xMidYMid meet" />
       </g>
-    );
+      <g clipPath={`url(#${clip})`}>
+        {Object.entries(pol).map(([pos, pts]) => {
+          const sk = mapa[pos];
+          const cond = t?.[sk] || "sano";
+          const c = CONDITIONS[cond] || CONDITIONS.sano;
+          const marcado = cond !== "sano" && !ausente;
+          const enHover = hov === pos && pintar;
+          return (
+            <polygon key={pos} points={pts}
+              fill={marcado ? c.fill : enHover ? CONDITIONS[tool]?.fill || ACENTO : "#ffffff"}
+              fillOpacity={marcado ? 0.8 : enHover ? 0.35 : 0.001}
+              stroke="#64748b" strokeOpacity={0.4} strokeWidth={0.6}
+              style={{ cursor: readOnly ? "default" : "pointer" }}
+              onMouseEnter={() => setHov(pos)} onMouseLeave={() => setHov(null)}
+              onClick={(e) => { e.stopPropagation(); if (pintar) onSurface(num, sk); onSelect(num, true); }}>
+              <title>{`${num} · ${SUPERFICIE_CORTA[sk]}: ${c.label}${cond === "caries" && t?.icdas?.[sk] != null ? ` (ICDAS ${t.icdas[sk]})` : ""}`}</title>
+            </polygon>
+          );
+        })}
+      </g>
+      <circle cx={s / 2} cy={s / 2} r={s / 2 - 0.5} fill="none" stroke="#94a3b8" strokeOpacity={0.55} strokeWidth={0.7} pointerEvents="none" />
+      {ausente && <path d={`M${s * 0.2},${s * 0.2} L${s * 0.8},${s * 0.8} M${s * 0.8},${s * 0.2} L${s * 0.2},${s * 0.8}`} stroke="#475569" strokeWidth={1.6} strokeLinecap="round" pointerEvents="none" />}
+    </g>
+  );
+}
+
+// ─── Vista vestibular (corona + raíz) con los hallazgos dibujados encima ──────
+function Vestibular({ num, cx, y, h, t, sel, onSelect }) {
+  const sup = esSuperior(num);
+  const arco = sup ? "sup" : "inf";
+  const tipo = toothType(num);
+  const w = anchoImg(num, arco, h);
+  const x = cx - w / 2;
+  const est = estadoDe(t);
+  const flip = !ladoDerecho(num);
+  // Los dientes sin erupcionar o incluidos se dibujan hundidos en el hueso
+  const hundido = est === "incluido" ? h * 0.12 : est === "sin_erupcionar" ? h * 0.07 : 0;
+  const dy = sup ? -hundido : hundido;
+  const opac = est === "ausente" ? 0.13 : est === "incluido" ? 0.55 : est === "sin_erupcionar" ? 0.75 : 1;
+  return (
+    <g style={{ cursor: "pointer" }} onClick={() => onSelect(num)}>
+      <title>{`${num} · ${nombreDiente(num)}${resumenSuperficies(t) ? ` — ${resumenSuperficies(t)}` : ""}`}</title>
+      {sel && <rect x={cx - w / 2 - 4} y={y - 4} width={w + 8} height={h + 8} rx={10} fill={ACENTO} fillOpacity={0.1} stroke={ACENTO} strokeOpacity={0.55} strokeWidth={1.2} />}
+      <rect x={cx - w / 2 - 3} y={y} width={w + 6} height={h} fill="#fff" fillOpacity={0.001} />
+      <g transform={`translate(0,${dy})`} opacity={opac}>
+        <g transform={flip ? `translate(${2 * cx},0) scale(-1,1)` : undefined}>
+          <image href={IMG[arco][tipo]} x={x} y={y} width={w} height={h} preserveAspectRatio="none" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+// Dibujos de hallazgos sobre la vista vestibular (van encima de la encía)
+function Hallazgos({ num, cx, y, h, t }) {
+  if (!t) return null;
+  const sup = esSuperior(num);
+  const arco = sup ? "sup" : "inf";
+  const tipo = toothType(num);
+  const w = anchoImg(num, arco, h);
+  const est = estadoDe(t);
+  if (est === "ausente") {
+    return <path d={`M${cx - w * 0.38},${y + h * 0.25} L${cx + w * 0.38},${y + h * 0.75} M${cx + w * 0.38},${y + h * 0.25} L${cx - w * 0.38},${y + h * 0.75}`}
+      stroke="#475569" strokeWidth={2} strokeLinecap="round" opacity={0.75} pointerEvents="none" />;
   }
+  const hundido = est === "incluido" ? h * 0.12 : est === "sin_erupcionar" ? h * 0.07 : 0;
+  const dy = sup ? -hundido : hundido;
+  const corH = h * CORONA[arco];
+  const cy0 = (sup ? y + h - corH : y) + dy, cy1 = cy0 + corH;           // corona
+  const ry0 = (sup ? y : y + corH) + dy, ry1 = ry0 + (h - corH);          // raíz
+  const apice = sup ? ry0 + 5 : ry1 - 5;
+  const cerv = sup ? ry1 : ry0;
+  const raiz = raizDe(t);
+  const multi = tipo === "molar" ? [-0.24, 0.24] : (tipo === "premolar" && sup && !esTemporal(num)) ? [-0.12, 0.12] : [0];
+  const ccx = cx, ccy = (cy0 + cy1) / 2;
+  const els = [];
+
+  if (raiz === "implante") {
+    const iw = Math.max(8, w * 0.32);
+    const y0 = sup ? ry0 + 4 : cerv, y1 = sup ? cerv : ry1 - 4;
+    els.push(<rect key="imp" x={cx - iw / 2} y={y0} width={iw} height={y1 - y0} rx={iw / 2.5} fill="#94a3b8" stroke="#334155" strokeWidth={0.9} />);
+    for (let k = 1; k < 7; k++) {
+      const yy = y0 + ((y1 - y0) * k) / 7;
+      els.push(<line key={`th${k}`} x1={cx - iw / 2} y1={yy} x2={cx + iw / 2} y2={yy + 2} stroke="#334155" strokeWidth={0.7} />);
+    }
+  }
+  if (raiz === "endodoncia") {
+    multi.forEach((f, i) => {
+      const xa = cx + f * w, xc = cx + f * w * 0.35;
+      els.push(<path key={`endo${i}`} d={`M${xc},${sup ? cerv + 6 : cerv - 6} Q${(xa + xc) / 2},${(apice + cerv) / 2} ${xa},${apice}`}
+        fill="none" stroke="#dc2626" strokeWidth={2.2} strokeLinecap="round" />);
+    });
+  }
+  if (raiz === "lesion_periapical") {
+    multi.forEach((f, i) => els.push(
+      <circle key={`les${i}`} cx={cx + f * w} cy={apice + (sup ? -1 : 1)} r={Math.max(4, w * 0.15)} fill="#991b1b" fillOpacity={0.35} stroke="#991b1b" strokeWidth={1.2} />));
+  }
+  if (raiz === "reabsorcion") {
+    els.push(<path key="reab" d={`M${cx - w * 0.2},${apice + (sup ? 6 : -6)} q${w * 0.1},${sup ? 6 : -6} ${w * 0.2},0 t${w * 0.2},0`} fill="none" stroke="#7c3aed" strokeWidth={1.8} />);
+  }
+  if (raiz === "resto_radicular") {
+    els.push(<rect key="rr" x={cx - w / 2 - 1} y={cy0} width={w + 2} height={corH} fill="#f8fafc" fillOpacity={0.92} />);
+    els.push(<path key="rr2" d={`M${cx - w * 0.4},${cerv} L${cx + w * 0.4},${cerv}`} stroke="#92400e" strokeWidth={2} strokeDasharray="3 2" />);
+  }
+  if (tieneCond(t, "corona")) {
+    els.push(<rect key="cor" x={cx - w / 2 + 1} y={cy0 + (sup ? 2 : 0)} width={w - 2} height={corH - 2} rx={w * 0.28}
+      fill="#fbbf24" fillOpacity={0.28} stroke="#b45309" strokeWidth={1.8} />);
+  }
+  if (tieneCond(t, "puente")) {
+    const yb = sup ? cy1 - 4 : cy0 + 4;
+    els.push(<line key="pte" x1={cx - w / 2 - 3} y1={yb} x2={cx + w / 2 + 3} y2={yb} stroke="#0e7490" strokeWidth={3.2} strokeLinecap="round" opacity={0.85} />);
+  }
+  const v = t.v;
+  if (v === "caries") {
+    const icd = Number(t.icdas?.v ?? 3);
+    const r = Math.max(2.5, w * (0.07 + icd * 0.025));
+    els.push(<ellipse key="cv" cx={ccx} cy={ccy} rx={r} ry={r * 0.85} fill="#78350f" fillOpacity={0.55 + icd * 0.06} />);
+  } else if (v === "obturacion") {
+    els.push(<rect key="ov" x={ccx - w * 0.2} y={ccy - corH * 0.16} width={w * 0.4} height={corH * 0.32} rx={4} fill="#3b82f6" fillOpacity={0.75} stroke="#1d4ed8" strokeWidth={0.8} />);
+  } else if (v === "sellante") {
+    els.push(<rect key="sv" x={ccx - w * 0.2} y={ccy - corH * 0.12} width={w * 0.4} height={corH * 0.24} rx={4} fill="#10b981" fillOpacity={0.6} />);
+  }
+  if (tieneCond(t, "fractura")) {
+    const a = sup ? cy1 - 3 : cy0 + 3, b = (cy0 + cy1) / 2;
+    els.push(<path key="fr" d={`M${cx - w * 0.3},${a} L${cx - w * 0.05},${b} L${cx + w * 0.08},${(a + b) / 2} L${cx + w * 0.32},${sup ? cy0 + 4 : cy1 - 4}`}
+      fill="none" stroke="#6d28d9" strokeWidth={1.8} strokeLinejoin="round" />);
+  }
+  if (tieneCond(t, "mal_posicion")) {
+    const yy = sup ? cy1 + 2 : cy0 - 2;
+    els.push(<path key="mp" d={`M${cx - w * 0.3},${yy} Q${cx},${yy + (sup ? 7 : -7)} ${cx + w * 0.3},${yy}`} fill="none" stroke="#a21caf" strokeWidth={1.6} markerEnd="" />);
+  }
+  if (est === "por_extraer" || tieneCond(t, "extraccion")) {
+    els.push(<path key="x" d={`M${cx - w * 0.42},${y + h * 0.18} L${cx + w * 0.42},${y + h * 0.82} M${cx + w * 0.42},${y + h * 0.18} L${cx - w * 0.42},${y + h * 0.82}`}
+      stroke="#dc2626" strokeWidth={2.4} strokeLinecap="round" />);
+  }
+  if (Number(t.movilidad) > 0) {
+    els.push(<text key="mov" x={cx} y={sup ? y + 9 : y + h - 3} textAnchor="middle" fontSize={8} fontWeight={800} fill="#b45309">{`M${t.movilidad}`}</text>);
+  }
+  return <g pointerEvents="none">{els}</g>;
+}
+
+// Columnas de una arcada: cada diente ocupa el ancho de su ilustración
+function geometria(sup, inf, sc) {
+  const n = sup.length, h = BH * sc;
+  const cols = [];
+  let x = PADX;
+  for (let i = 0; i < n; i++) {
+    const a = sup[i] ? anchoImg(sup[i], "sup", h) : 0;
+    const b = inf[i] ? anchoImg(inf[i], "inf", h) : 0;
+    const w = Math.max(a, b, 20 * sc) + 6;
+    if (i === n / 2) x += MID;
+    cols.push({ x, w, cx: x + w / 2 });
+    x += w + GAP;
+  }
+  return { cols, W: x - GAP + PADX };
+}
+const W_PERMANENTE = geometria(UPPER_TEETH, LOWER_TEETH, 1).W;
+
+// ─── Una arcada completa (superior + inferior) ───────────────────────────────
+function Arcada({ sup, inf, sc, titulo, value, selected, uid, tool, readOnly, onSurface, onSelect }) {
+  const n = sup.length;
+  const h = BH * sc;
+  const ocl = OCL * sc;
+  const geo = useMemo(() => geometria(sup, inf, sc), [sup, inf, sc]);
+
+  const yTop = 26 + h * 0.12;
+  const yS = yTop;                       // vestibular superior
+  const yOS = yS + h + 8;                // oclusal superior
+  const yNS = yOS + ocl + 13;            // números superiores
+  const ySep = yNS + 8;
+  const yNI = ySep + 15;                 // números inferiores
+  const yOI = yNI + 6;                   // oclusal inferior
+  const yI = yOI + ocl + 8;              // vestibular inferior
+  const H = yI + h * 1.12 + 6;
+  const { cols, W } = geo;
+
+  const cejS = yS + h * (1 - CORONA.sup);
+  const cejI = yI + h * CORONA.inf;
+  const encia = (cej, superior) => {
+    const x0 = cols[0].x - 6, x1 = cols[n - 1].x + cols[n - 1].w + 6;
+    const pap = superior ? cej + 9 : cej - 9;
+    const borde = superior ? cej - 26 * sc : cej + 26 * sc;
+    let d = `M${x0},${borde} L${x0},${pap}`;
+    cols.forEach((c, i) => {
+      const ini = i === 0 ? x0 : c.x - GAP / 2 - (i === n / 2 ? MID / 2 : 0);
+      const fin = i === n - 1 ? x1 : c.x + c.w + GAP / 2;
+      const mid = superior ? cej - 5 : cej + 5;
+      d += ` L${ini},${pap} Q${c.cx},${2 * mid - pap} ${fin},${pap}`;
+    });
+    d += ` L${x1},${borde} Z`;
+    return d;
+  };
+
+  const tooth = (num) => value?.[num];
+  const xMid = cols[n / 2].x - MID / 2 - GAP / 2;
 
   return (
-    <g onClick={() => onSelect(num)}>
-      {/* Top surface (V or P depending on arch) */}
-      <polygon
-        points={S.top}
-        fill={fill(surfaceKey.top)}
-        stroke={stroke(surfaceKey.top)}
-        strokeWidth={0.5}
-        opacity={hov === 'top' ? 0.75 : 1}
-        onClick={e => handleSurf(e, 'top')}
-        onMouseEnter={() => setHov('top')}
-        onMouseLeave={() => setHov(null)}
-        style={{ cursor }}
-      />
-      {/* Bottom surface */}
-      <polygon
-        points={S.bottom}
-        fill={fill(surfaceKey.bottom)}
-        stroke={stroke(surfaceKey.bottom)}
-        strokeWidth={0.5}
-        opacity={hov === 'bottom' ? 0.75 : 1}
-        onClick={e => handleSurf(e, 'bottom')}
-        onMouseEnter={() => setHov('bottom')}
-        onMouseLeave={() => setHov(null)}
-        style={{ cursor }}
-      />
-      {/* Left surface (M) */}
-      <polygon
-        points={S.left}
-        fill={fill(surfaceKey.left)}
-        stroke={stroke(surfaceKey.left)}
-        strokeWidth={0.5}
-        opacity={hov === 'left' ? 0.75 : 1}
-        onClick={e => handleSurf(e, 'left')}
-        onMouseEnter={() => setHov('left')}
-        onMouseLeave={() => setHov(null)}
-        style={{ cursor }}
-      />
-      {/* Right surface (D) */}
-      <polygon
-        points={S.right}
-        fill={fill(surfaceKey.right)}
-        stroke={stroke(surfaceKey.right)}
-        strokeWidth={0.5}
-        opacity={hov === 'right' ? 0.75 : 1}
-        onClick={e => handleSurf(e, 'right')}
-        onMouseEnter={() => setHov('right')}
-        onMouseLeave={() => setHov(null)}
-        style={{ cursor }}
-      />
-      {/* Center (Occlusal / Incisal) */}
-      <rect
-        x={IX} y={IY} width={IW} height={IH}
-        fill={fill('o')}
-        stroke={stroke('o')}
-        strokeWidth={0.5}
-        opacity={hov === 'center' ? 0.75 : 1}
-        onClick={e => handleSurf(e, 'center')}
-        onMouseEnter={() => setHov('center')}
-        onMouseLeave={() => setHov(null)}
-        style={{ cursor }}
-      />
-      {/* Outer tooth border */}
-      <rect x={0} y={0} width={TW} height={TH} rx={3}
-        fill="none"
-        stroke={selBorder}
-        strokeWidth={selWidth}
-        style={{ pointerEvents: 'none' }}
-      />
-    </g>
+    <div className="odg-arcada">
+      <svg viewBox={`0 0 ${W} ${H}`} className="odg-svg" style={{ width: `${Math.min(100, (W / W_PERMANENTE) * 100)}%`, maxWidth: W * 1.55, minWidth: W * 0.74 }} role="img" aria-label={`Odontograma ${titulo}`}>
+        <defs>
+          <linearGradient id={`${uid}-encS`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#f6b8c0" stopOpacity="0.8" />
+            <stop offset="1" stopColor="#e57f90" stopOpacity="0.97" />
+          </linearGradient>
+          <linearGradient id={`${uid}-encI`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0" stopColor="#f6b8c0" stopOpacity="0.8" />
+            <stop offset="1" stopColor="#e57f90" stopOpacity="0.97" />
+          </linearGradient>
+        </defs>
+        <text x={PADX} y={14} fontSize={9} fontWeight={700} fill="#94a3b8" letterSpacing="1.2">R · DERECHA</text>
+        <text x={W / 2} y={14} fontSize={9.5} fontWeight={800} fill="#475569" textAnchor="middle" letterSpacing="1.6">{titulo.toUpperCase()}</text>
+        <text x={W - PADX} y={14} fontSize={9} fontWeight={700} fill="#94a3b8" textAnchor="end" letterSpacing="1.2">IZQUIERDA · L</text>
+        <line x1={xMid} y1={20} x2={xMid} y2={H - 4} stroke="#cbd5e1" strokeDasharray="3 4" />
+        <line x1={PADX} y1={ySep} x2={W - PADX} y2={ySep} stroke={LINEA} />
+
+        {/* Dientes en vista vestibular */}
+        {sup.map((num, i) => num && <Vestibular key={`vs${num}`} num={num} cx={cols[i].cx} y={yS} h={h} t={tooth(num)} sel={selected === num} onSelect={onSelect} />)}
+        {inf.map((num, i) => num && <Vestibular key={`vi${num}`} num={num} cx={cols[i].cx} y={yI} h={h} t={tooth(num)} sel={selected === num} onSelect={onSelect} />)}
+
+        {/* Encía */}
+        <path d={encia(cejS, true)} fill={`url(#${uid}-encS)`} pointerEvents="none" />
+        <path d={encia(cejI, false)} fill={`url(#${uid}-encI)`} pointerEvents="none" />
+
+        {sup.map((num, i) => num && <Hallazgos key={`hs${num}`} num={num} cx={cols[i].cx} y={yS} h={h} t={tooth(num)} />)}
+        {inf.map((num, i) => num && <Hallazgos key={`hi${num}`} num={num} cx={cols[i].cx} y={yI} h={h} t={tooth(num)} />)}
+
+        {/* Vista oclusal + número */}
+        {[[sup, yOS, yNS], [inf, yOI, yNI]].map(([fila, yo, yn], f) => fila.map((num, i) => {
+          if (!num) return null;
+          const c = cols[i];
+          const tipo = toothType(num);
+          const s = Math.max(18, Math.min(c.w - 8, ocl) * (tipo === "molar" ? 1 : tipo === "premolar" ? 0.88 : 0.8));
+          const sel = selected === num;
+          const marca = tieneHallazgos(tooth(num));
+          return (
+            <Fragment key={`o${f}${num}`}>
+              <Oclusal num={num} x={c.cx - s / 2} y={yo + (ocl - s) / 2} s={s} t={tooth(num)} uid={uid}
+                tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
+              <g style={{ cursor: "pointer" }} onClick={() => onSelect(num)}>
+                {sel && <rect x={c.cx - 13} y={yn - 10} width={26} height={14} rx={7} fill={ACENTO} />}
+                <text x={c.cx} y={yn} textAnchor="middle" fontSize={10} fontWeight={sel ? 800 : 600}
+                  fill={sel ? "#fff" : marca ? INK : MUTED}>{num}</text>
+                {marca && !sel && <circle cx={c.cx + 10} cy={yn - 7} r={2.2} fill={ACENTO} />}
+              </g>
+            </Fragment>
+          );
+        }))}
+      </svg>
+    </div>
+  );
+}
+
+// ─── Panel de diagnóstico de la pieza seleccionada ───────────────────────────
+function PanelDiente({ num, t, uid, tool, readOnly, onClose, upd, onSurface, onClear, onAll }) {
+  const est = estadoDe(t);
+  const raiz = raizDe(t);
+  const sup = esSuperior(num);
+  const arco = sup ? "sup" : "inf";
+  const tipo = toothType(num);
+  const dx = Array.isArray(t.dx) ? t.dx : [];
+  const setSurf = (s, cond) => {
+    const icdas = { ...(t.icdas || {}) };
+    if (cond === "caries") { if (icdas[s] == null) icdas[s] = 3; } else delete icdas[s];
+    upd(num, { [s]: cond, icdas });
+  };
+  const setIcdas = (s, v) => upd(num, { icdas: { ...(t.icdas || {}), [s]: Number(v) } });
+  const num0 = (v) => (v === "" || v == null ? "" : Math.max(0, Math.min(15, Number(v))));
+  const dis = readOnly;
+  const iw = 66 * ASP[arco][tipo] / ASP[arco].molar;
+
+  return (
+    <div className="odg-panel" id={`${uid}-panel`}>
+      <div className="odg-panel-head">
+        <div className="odg-num">{num}</div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontWeight: 800, color: INK, fontSize: 15, lineHeight: 1.2 }}>{nombreDiente(num)}</div>
+          <div style={{ fontSize: 11.5, color: MUTED }}>{esTemporal(num) ? "Dentición temporal" : "Dentición permanente"} · FDI {num}</div>
+        </div>
+        <button type="button" className="odg-x" onClick={onClose} aria-label="Cerrar"><i className="bi bi-x-lg" /></button>
+      </div>
+
+      <div className="odg-panel-body"><div className="odg-col">
+      <div className="odg-preview">
+        <div className="odg-preview-img">
+          <img src={IMG[arco][tipo]} alt="" style={{ height: 120, width: Math.max(40, iw * 1.8), objectFit: "contain", transform: ladoDerecho(num) ? undefined : "scaleX(-1)", opacity: est === "ausente" ? 0.25 : 1 }} />
+        </div>
+        <svg viewBox="0 0 120 120" width={118} height={118} aria-label="Superficies">
+          <Oclusal num={num} x={2} y={2} s={116} t={t} uid={`${uid}-big`} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={() => {}} />
+          {(() => {
+            const m = mapaSuperficies(num);
+            return [["top", 60, 13], ["bottom", 60, 112], ["left", 10, 63], ["right", 110, 63], ["center", 60, 63]].map(([pos, x, y]) => (
+              <text key={pos} x={x} y={y} textAnchor="middle" fontSize={10} fontWeight={800} fill="#334155" pointerEvents="none"
+                style={{ paintOrder: "stroke", stroke: "#fff", strokeWidth: 3 }}>{m[pos].toUpperCase()}</text>
+            ));
+          })()}
+        </svg>
+      </div>
+      {!readOnly && (
+        <div style={{ fontSize: 11, color: MUTED, textAlign: "center", marginTop: -4, marginBottom: 10 }}>
+          {tool && tool !== "ver" ? <>Toca una superficie para marcar <b style={{ color: CONDITIONS[tool]?.stroke }}>{CONDITIONS[tool]?.label}</b></> : "Elige el hallazgo de cada superficie abajo, o una herramienta arriba"}
+        </div>
+      )}
+
+      <div className="odg-sec">Estado de la pieza</div>
+      <div className="odg-chips">
+        {ESTADOS.map((e) => (
+          <button key={e.id} type="button" disabled={dis} className={`odg-chip ${est === e.id ? "on" : ""}`}
+            style={est === e.id ? { borderColor: e.color, background: `${e.color}14`, color: e.color } : undefined}
+            onClick={() => upd(num, { estado: e.id, ausente: e.id === "ausente" })}>
+            <i className={`bi ${e.icon}`} /> {e.label}
+          </button>
+        ))}
+      </div>
+
+      {est !== "ausente" && (
+        <>
+          <div className="odg-sec">Superficies (corona)</div>
+          <div className="odg-surfs">
+            {SUPERFICIES.map((s) => {
+              const cond = t[s] || "sano";
+              const c = CONDITIONS[cond] || CONDITIONS.sano;
+              return (
+                <div key={s} className="odg-surf">
+                  <span className="odg-sw" style={{ background: c.fill, borderColor: c.stroke }}>{s.toUpperCase()}</span>
+                  <span className="odg-surf-lbl">{SUPERFICIE_CORTA[s]}</span>
+                  <select className="form-select form-select-sm" value={cond} disabled={dis} onChange={(e) => setSurf(s, e.target.value)}>
+                    {Object.entries(CONDITIONS).map(([k, cc]) => <option key={k} value={k}>{cc.label}</option>)}
+                  </select>
+                  {cond === "caries" && (
+                    <select className="form-select form-select-sm odg-icdas" value={t.icdas?.[s] ?? 3} disabled={dis} onChange={(e) => setIcdas(s, e.target.value)} title="Código ICDAS">
+                      {ICDAS.filter((i) => i.c > 0).map((i) => <option key={i.c} value={i.c}>ICDAS {i.c} · {i.d}</option>)}
+                    </select>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      </div><div className="odg-col">
+      {est !== "ausente" && (
+        <>
+          <div className="odg-sec">Raíz</div>
+          <div className="odg-chips">
+            {RAICES.map((r) => (
+              <button key={r.id} type="button" disabled={dis} className={`odg-chip ${raiz === r.id ? "on" : ""}`}
+                style={raiz === r.id ? { borderColor: r.color, background: `${r.color}14`, color: r.color } : undefined}
+                onClick={() => upd(num, { raiz: r.id })}>{r.label}</button>
+            ))}
+          </div>
+
+          <div className="odg-sec">Periodonto</div>
+          <div className="odg-perio">
+            <div>
+              <label>Movilidad</label>
+              <div className="odg-seg">
+                {[0, 1, 2, 3].map((m) => (
+                  <button key={m} type="button" disabled={dis} className={Number(t.movilidad || 0) === m ? "on" : ""} onClick={() => upd(num, { movilidad: m })}>{m === 0 ? "No" : `G${m}`}</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label>Recesión (mm)</label>
+              <input type="number" min={0} max={15} className="form-control form-control-sm" value={t.recesion ?? ""} disabled={dis} onChange={(e) => upd(num, { recesion: num0(e.target.value) })} />
+            </div>
+            <div>
+              <label>Bolsa (mm)</label>
+              <input type="number" min={0} max={15} className="form-control form-control-sm" value={t.bolsa ?? ""} disabled={dis} onChange={(e) => upd(num, { bolsa: num0(e.target.value) })} />
+            </div>
+            <label className="odg-check">
+              <input type="checkbox" checked={!!t.sangrado} disabled={dis} onChange={(e) => upd(num, { sangrado: e.target.checked })} /> Sangrado al sondaje
+            </label>
+          </div>
+        </>
+      )}
+
+      <div className="odg-sec">Diagnóstico (CIE-10)</div>
+      {dx.length > 0 && (
+        <div className="odg-chips" style={{ marginBottom: 6 }}>
+          {dx.map((d) => (
+            <span key={d.c} className="odg-dx">
+              <b>{d.c}</b> {d.d}
+              {!dis && <button type="button" onClick={() => upd(num, { dx: dx.filter((x) => x.c !== d.c) })} aria-label="Quitar"><i className="bi bi-x" /></button>}
+            </span>
+          ))}
+        </div>
+      )}
+      {!dis && (
+        <select className="form-select form-select-sm" value="" onChange={(e) => {
+          const it = DX_RAPIDOS.flatMap((g) => g.items).find((i) => i.c === e.target.value);
+          if (it && !dx.some((d) => d.c === it.c)) upd(num, { dx: [...dx, { c: it.c, d: it.d }] });
+        }}>
+          <option value="">+ Agregar diagnóstico…</option>
+          {DX_RAPIDOS.map((g) => (
+            <optgroup key={g.grupo} label={g.grupo}>
+              {g.items.map((i) => <option key={i.c} value={i.c}>{i.c} · {i.d}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      )}
+
+      <div className="odg-sec">Nota</div>
+      <textarea className="form-control form-control-sm" rows={2} value={t.nota || ""} readOnly={dis}
+        placeholder="Observaciones, material usado, sensibilidad…" onChange={(e) => upd(num, { nota: e.target.value })} />
+
+      {!readOnly && (
+        <div className="odg-panel-foot">
+          <button type="button" className="btn btn-sm btn-light border" onClick={() => onClear(num)}><i className="bi bi-eraser me-1" />Limpiar pieza</button>
+          {tool && tool !== "ver" && est !== "ausente" && (
+            <button type="button" className="btn btn-sm odg-btn-acento" onClick={() => onAll(num)}>
+              <i className="bi bi-brush me-1" />{CONDITIONS[tool]?.label} en toda la pieza
+            </button>
+          )}
+        </div>
+      )}
+      </div></div>
+    </div>
   );
 }
 
 // ─── Odontograma principal ────────────────────────────────────────────────────
 // Dentición mostrada por defecto según la edad; si ya hay datos de temporales, se muestran también
 function modoInicial(value, edad) {
-  const hayTemporales = TEMPORAL_TEETH.some((n) => value?.[n] && (value[n].ausente || ['v', 'p', 'm', 'd', 'o'].some((s) => value[n][s] && value[n][s] !== 'sano')));
-  if (edad != null && edad < 6) return 'temporal';
-  if ((edad != null && edad <= 12) || hayTemporales) return 'mixta';
-  return 'permanente';
+  const hayTemporales = TEMPORAL_TEETH.some((n) => tieneHallazgos(value?.[n]));
+  if (edad != null && edad < 6) return "temporal";
+  if ((edad != null && edad <= 12) || hayTemporales) return "mixta";
+  return "permanente";
 }
 
 export default function Odontograma({ value = {}, onChange, readOnly = false, edad = null }) {
-  const [modo, setModo] = useState(() => modoInicial(value, edad)); // 'permanente' | 'temporal' | 'mixta'
-  const [selected, setSelected]   = useState(null);
-  const [activeCond, setActiveCond] = useState('caries');
+  const uid = useId().replace(/:/g, "");
+  const [modo, setModo] = useState(() => modoInicial(value, edad));
+  const [selected, setSelected] = useState(null);
+  const [tool, setTool] = useState("ver");
+  const panelRef = useRef(null);
 
-  const getTooth = useCallback((num) => value[num] || initTooth(), [value]);
-
-  const handleSurface = useCallback((toothNum, surfKey) => {
+  const getTooth = useCallback((num) => value?.[num] || initTooth(), [value]);
+  const upd = useCallback((num, patch) => {
     if (readOnly) return;
-    const t = getTooth(toothNum);
-    // Toggle: si ya tiene la condición activa, vuelve a 'sano'
-    const newCond = t[surfKey] === activeCond ? 'sano' : activeCond;
-    onChange({ ...value, [toothNum]: { ...t, [surfKey]: newCond } });
-  }, [value, activeCond, readOnly, onChange, getTooth]);
+    onChange({ ...value, [num]: { ...getTooth(num), ...patch } });
+  }, [value, onChange, getTooth, readOnly]);
 
-  const handleSelect = useCallback((num) => {
-    setSelected(prev => prev === num ? null : num);
+  const onSurface = useCallback((num, sk) => {
+    if (readOnly || !tool || tool === "ver") return;
+    const t = getTooth(num);
+    const icdas = { ...(t.icdas || {}) };
+    if (CONDICIONES_PIEZA.includes(tool)) {
+      const todas = SUPERFICIES.every((s) => t[s] === tool);
+      const patch = {};
+      SUPERFICIES.forEach((s) => { patch[s] = todas ? "sano" : tool; delete icdas[s]; });
+      onChange({ ...value, [num]: { ...t, ...patch, icdas } });
+      return;
+    }
+    const nuevo = t[sk] === tool ? "sano" : tool;
+    if (nuevo === "caries") { if (icdas[sk] == null) icdas[sk] = 3; } else delete icdas[sk];
+    onChange({ ...value, [num]: { ...t, [sk]: nuevo, icdas } });
+  }, [value, onChange, getTooth, tool, readOnly]);
+
+  const onSelect = useCallback((num, keep) => {
+    setSelected((prev) => (prev === num && !keep ? null : num));
+    if (typeof window !== "undefined" && window.innerWidth < 1440) {
+      setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    }
   }, []);
 
-  const toggleAusente = (num) => {
-    if (readOnly) return;
-    const t = getTooth(num);
-    onChange({ ...value, [num]: { ...t, ausente: !t.ausente } });
+  const onClear = (num) => { if (!readOnly) onChange({ ...value, [num]: initTooth() }); };
+  const onAll = (num) => {
+    if (readOnly || !tool || tool === "ver") return;
+    const patch = {}; const icdas = {};
+    SUPERFICIES.forEach((s) => { patch[s] = tool; if (tool === "caries") icdas[s] = 3; });
+    upd(num, { ...patch, icdas });
   };
 
-  const setNota = (num, nota) => {
-    const t = getTooth(num);
-    onChange({ ...value, [num]: { ...t, nota } });
-  };
+  const arcadas = [
+    ...(modo !== "temporal" ? [{ key: "perm", titulo: "Permanente", sup: UPPER_TEETH, inf: LOWER_TEETH, sc: 1 }] : []),
+    ...(modo !== "permanente" ? [{ key: "temp", titulo: "Temporal", sup: UPPER_TEMPORAL_ROW.filter(Boolean), inf: LOWER_TEMPORAL_ROW.filter(Boolean), sc: 0.8 }] : []),
+  ];
 
-  const applyCondToAll = (num, cond) => {
-    if (readOnly) return;
-    const t = getTooth(num);
-    onChange({ ...value, [num]: { ...t, v: cond, p: cond, m: cond, d: cond, o: cond } });
-  };
-
-  const clearTooth = (num) => {
-    if (readOnly) return;
-    onChange({ ...value, [num]: initTooth() });
-  };
-
-  const selectedData = selected ? getTooth(selected) : null;
-  const isUpper = (num) => UPPER_TEETH.includes(num) || UPPER_TEMPORAL_ROW.includes(num);
+  const hallazgos = useMemo(() => Object.entries(value || {})
+    .filter(([, t]) => tieneHallazgos(t))
+    .sort(([a], [b]) => Number(a) - Number(b)), [value]);
+  const ind = useMemo(() => indicesCaries(value), [value]);
+  const hayTemp = modo !== "permanente" || TEMPORAL_TEETH.some((n) => tieneHallazgos(value?.[n]));
 
   return (
-    <div>
-      {/* ── Selector de condición ── */}
-      {!readOnly && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 14 }}>
-          <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center', marginRight: 4, fontWeight: 600 }}>
-            Herramienta:
-          </span>
-          {Object.entries(CONDITIONS).map(([key, c]) => (
-            <button
-              key={key}
-              onClick={() => setActiveCond(key)}
-              title={c.label}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 5,
-                padding: '4px 10px', borderRadius: 20, fontSize: 12,
-                border: `2px solid ${c.stroke}`,
-                background: activeCond === key ? c.fill : '#f8fafc',
-                color: activeCond === key ? '#1e293b' : '#475569',
-                fontWeight: activeCond === key ? 700 : 400,
-                cursor: 'pointer',
-                boxShadow: activeCond === key ? `0 0 0 2px ${c.stroke}55` : 'none',
-                transition: 'all 0.15s',
-              }}
-            >
-              <span style={{
-                width: 12, height: 12, borderRadius: 3, flexShrink: 0,
-                background: c.fill, border: `1.5px solid ${c.stroke}`,
-                display: 'inline-block',
-              }} />
-              {c.label}
-            </button>
+    <div className="odg">
+      <style>{CSS}</style>
+
+      {/* ── Barra de herramientas ── */}
+      <div className="odg-toolbar">
+        <div className="odg-denticion" role="tablist" aria-label="Tipo de dentición">
+          {[["permanente", "Permanente"], ["temporal", "Temporal"], ["mixta", "Mixta"]].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={modo === id} className={modo === id ? "on" : ""} onClick={() => setModo(id)}>{label}</button>
           ))}
         </div>
-      )}
-
-      {/* ── Dentición ── */}
-      <div role="tablist" aria-label="Tipo de dentición" style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600, marginRight: 4 }}>Dentición:</span>
-        {[['permanente', 'Permanente'], ['temporal', 'Temporal'], ['mixta', 'Mixta']].map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={modo === id} onClick={() => setModo(id)}
-            style={{
-              padding: '4px 12px', borderRadius: 999, fontSize: 12, cursor: 'pointer', fontWeight: modo === id ? 700 : 500,
-              border: `1.5px solid ${modo === id ? '#FF9800' : '#e2e8f0'}`,
-              background: modo === id ? '#fff7ed' : '#fff', color: modo === id ? '#c2410c' : '#64748b',
-            }}>
-            {label}
-          </button>
-        ))}
-        {edad != null && <span style={{ fontSize: 11, color: '#94a3b8' }}>Paciente de {edad} años</span>}
+        {edad != null && <span className="odg-edad"><i className="bi bi-person me-1" />{edad} años</span>}
+        <div className="odg-indices">
+          <span title="Cariados · Perdidos · Obturados (permanentes)"><b>CPO-D</b> {ind.cpod}<small> (C{ind.C} P{ind.P} O{ind.O})</small></span>
+          {hayTemp && <span title="cariados · extracción indicada · obturados (temporales)"><b>ceo-d</b> {ind.ceod}<small> (c{ind.c} e{ind.e} o{ind.o})</small></span>}
+        </div>
       </div>
 
-      {/* ── SVG Odontograma ── */}
-      {[
-        ...(modo !== 'temporal' ? [{ titulo: modo === 'mixta' ? 'Dientes permanentes' : '', sup: UPPER_TEETH, inf: LOWER_TEETH }] : []),
-        ...(modo !== 'permanente' ? [{ titulo: modo === 'mixta' ? 'Dientes temporales' : '', sup: UPPER_TEMPORAL_ROW, inf: LOWER_TEMPORAL_ROW }] : []),
-      ].map(({ titulo, sup, inf }) => (
-        <div key={titulo || modo} style={{ marginBottom: 10 }}>
-          {titulo && <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', margin: '4px 2px' }}>{titulo}</div>}
-          <div style={{ overflowX: 'auto', background: '#f8fafc', borderRadius: 10, padding: '10px 4px', border: '1px solid #e2e8f0' }}>
-            <svg width={SVG_W} height={SVG_H} style={{ display: 'block', margin: '0 auto', userSelect: 'none' }}>
-              <text x={PAD_L} y={TOP_Y - 4} fontSize={9} fill="#94a3b8" fontStyle="italic">Superior</text>
-              <text x={PAD_L} y={TOP_Y + TH + NL + AG - 4} fontSize={9} fill="#94a3b8" fontStyle="italic">Inferior</text>
-
-              <line x1={toothX(8) - MG / 2} y1={TOP_Y - 2} x2={toothX(8) - MG / 2} y2={TOP_Y + TH + NL + AG + TH + NL}
-                stroke="#cbd5e1" strokeWidth={1} strokeDasharray="4,3" />
-              <line x1={PAD_L} y1={TOP_Y + TH + NL + AG / 2} x2={SVG_W - PAD_L} y2={TOP_Y + TH + NL + AG / 2}
-                stroke="#e2e8f0" strokeWidth={1} />
-
-              {[[sup, TOP_Y, true], [inf, TOP_Y + TH + NL + AG, false]].map(([fila, y, arribaFila]) =>
-                fila.map((num, i) => {
-                  if (num == null) return null;
-                  return (
-                    <g key={num} transform={`translate(${toothX(i)},${y})`}>
-                      <ToothShape
-                        num={num} data={value[num]} isSelected={selected === num} isUpper={arribaFila}
-                        activeCond={activeCond} readOnly={readOnly} onSurface={handleSurface} onSelect={handleSelect}
-                      />
-                      <text x={TW / 2} y={TH + 10} textAnchor="middle" fontSize={9}
-                        fill={selected === num ? '#FF9800' : '#64748b'} fontWeight={selected === num ? 700 : 400}
-                        style={{ pointerEvents: 'none' }}>
-                        {num}
-                      </text>
-                    </g>
-                  );
-                })
-              )}
-            </svg>
-          </div>
-        </div>
-      ))}
-
-      {/* ── Panel del diente seleccionado ── */}
-      {selected && selectedData && (
-        <div style={{
-          marginTop: 14, padding: 16, background: '#fff7ed',
-          borderRadius: 10, border: '1.5px solid #fed7aa',
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 20 }}>🦷</span>
-              <div>
-                <strong style={{ color: '#FF9800', fontSize: 15 }}>Diente #{selected}</strong>
-                <span style={{ color: '#94a3b8', fontSize: 11, marginLeft: 8 }}>
-                  {isUpper(selected) ? 'Superior' : 'Inferior'} · {toothType(selected).charAt(0).toUpperCase() + toothType(selected).slice(1)}{esTemporal(selected) ? ' · Temporal' : ''}
-                </span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {!readOnly && (
-                <>
-                  <button onClick={() => clearTooth(selected)} style={btnStyle('#f1f5f9','#64748b')}>
-                    Limpiar
-                  </button>
-                  <button onClick={() => applyCondToAll(selected, activeCond)} style={btnStyle('#fff7ed','#FF9800')}>
-                    Aplicar a todo el diente
-                  </button>
-                </>
-              )}
-              <button onClick={() => setSelected(null)} style={btnStyle('#fee2e2','#ef4444')}>✕</button>
-            </div>
-          </div>
-
-          {/* Checkbox ausente */}
-          {!readOnly && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#ef4444', marginBottom: 12, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={selectedData.ausente || false}
-                onChange={() => toggleAusente(selected)}
-                style={{ width: 15, height: 15 }}
-              />
-              Marcar como diente ausente
-            </label>
-          )}
-
-          {!selectedData.ausente && (
-            <>
-              {/* Grid de superficies */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8, marginBottom: 12 }}>
-                {Object.entries(SURFACE_LABEL).map(([sk, label]) => {
-                  const cond = selectedData[sk] || 'sano';
-                  const c    = CONDITIONS[cond] || CONDITIONS.sano;
-                  return (
-                    <div key={sk} style={{
-                      textAlign: 'center', padding: '8px 4px',
-                      borderRadius: 8, background: '#fff',
-                      border: `1.5px solid ${c.stroke}`,
-                    }}>
-                      <div style={{
-                        width: 22, height: 22, borderRadius: 4, margin: '0 auto 4px',
-                        background: c.fill, border: `1.5px solid ${c.stroke}`,
-                      }} />
-                      <div style={{ fontSize: 9, color: '#64748b', lineHeight: 1.2 }}>{label}</div>
-                      <div style={{ fontSize: 11, color: '#1e293b', fontWeight: 700, marginTop: 2 }}>{c.label}</div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Nota del diente */}
-              <textarea
-                placeholder="Notas del diente (observaciones, materiales usados, etc.)"
-                value={selectedData.nota || ''}
-                onChange={e => setNota(selected, e.target.value)}
-                readOnly={readOnly}
-                rows={2}
-                style={{
-                  width: '100%', fontSize: 12, padding: '6px 8px',
-                  borderRadius: 6, border: '1px solid #fed7aa',
-                  resize: 'vertical', background: '#fffbf5',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </>
-          )}
-
-          {selectedData.ausente && (
-            <div style={{
-              textAlign: 'center', padding: '16px 0', color: '#94a3b8', fontSize: 13
-            }}>
-              Este diente está marcado como ausente
-            </div>
-          )}
+      {!readOnly && (
+        <div className="odg-tools" aria-label="Herramienta">
+          <button type="button" className={`odg-tool ${tool === "ver" ? "on" : ""}`} onClick={() => setTool("ver")}
+            style={tool === "ver" ? { borderColor: INK, background: "#f1f5f9" } : undefined}>
+            <i className="bi bi-hand-index" /> Seleccionar
+          </button>
+          {Object.entries(CONDITIONS).filter(([k]) => k !== "sano").map(([key, c]) => (
+            <button key={key} type="button" className={`odg-tool ${tool === key ? "on" : ""}`} onClick={() => setTool(key)} title={CONDICIONES_PIEZA.includes(key) ? "Se aplica a toda la pieza" : "Se aplica a la superficie que toques"}
+              style={tool === key ? { borderColor: c.stroke, background: `${c.fill}22`, color: c.stroke } : undefined}>
+              <span className="odg-sw-mini" style={{ background: c.fill, borderColor: c.stroke }} />{c.label}
+            </button>
+          ))}
+          <button type="button" className={`odg-tool ${tool === "sano" ? "on" : ""}`} onClick={() => setTool("sano")}
+            style={tool === "sano" ? { borderColor: "#16a34a", background: "#f0fdf4", color: "#15803d" } : undefined}>
+            <i className="bi bi-eraser" /> Borrar
+          </button>
         </div>
       )}
 
-      {/* ── Leyenda compacta ── */}
-      <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {Object.entries(CONDITIONS).map(([key, c]) => (
-          <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#475569' }}>
-            <span style={{
-              width: 12, height: 12, borderRadius: 2, flexShrink: 0,
-              background: c.fill, border: `1.5px solid ${c.stroke}`, display: 'inline-block'
-            }} />
-            {c.label}
+      <div className={`odg-layout ${selected ? "con-panel" : ""}`}>
+        <div className="odg-chart">
+          {arcadas.map((a) => (
+            <Arcada key={a.key} titulo={a.titulo} sup={a.sup} inf={a.inf} sc={a.sc} value={value} selected={selected} uid={uid} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
+          ))}
+          <div className="odg-hint"><i className="bi bi-arrows-expand-vertical me-1" />En el teléfono puedes deslizar el odontograma de lado. Toca un diente para diagnosticarlo.</div>
+        </div>
+        {selected && (
+          <div ref={panelRef} className="odg-panel-wrap">
+            <PanelDiente num={selected} t={getTooth(selected)} uid={uid} tool={tool} readOnly={readOnly}
+              onClose={() => setSelected(null)} upd={upd} onSurface={onSurface} onClear={onClear} onAll={onAll} />
           </div>
+        )}
+      </div>
+
+      {/* ── Leyenda ── */}
+      <div className="odg-leyenda">
+        {Object.entries(CONDITIONS).filter(([k]) => k !== "sano").map(([key, c]) => (
+          <span key={key}><span className="odg-sw-mini" style={{ background: c.fill, borderColor: c.stroke }} />{c.label}</span>
         ))}
+        <span><span style={{ color: "#dc2626", fontWeight: 900 }}>✕</span> Por extraer</span>
+        <span><span style={{ color: "#475569", fontWeight: 900 }}>✕</span> Ausente</span>
+        <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 99, background: "#991b1b55", border: "1.5px solid #991b1b" }} /> Lesión periapical</span>
+      </div>
+
+      {/* ── Hallazgos ── */}
+      <div className="odg-hallazgos">
+        <div className="odg-h-title"><i className="bi bi-clipboard2-pulse me-2" />Hallazgos por pieza <span>{hallazgos.length}</span></div>
+        {hallazgos.length === 0 ? (
+          <div className="odg-vacio">Sin hallazgos registrados. Toca un diente para empezar el diagnóstico.</div>
+        ) : (
+          <div className="odg-tabla-wrap">
+            <table className="odg-tabla">
+              <thead><tr><th>Pieza</th><th>Estado</th><th>Superficies</th><th>Raíz</th><th>Periodonto</th><th>Diagnóstico</th><th>Nota</th></tr></thead>
+              <tbody>
+                {hallazgos.map(([num, t]) => {
+                  const est = ESTADOS.find((e) => e.id === estadoDe(t));
+                  const rz = RAICES.find((r) => r.id === raizDe(t));
+                  const perio = [Number(t.movilidad) > 0 && `Movilidad G${t.movilidad}`, Number(t.recesion) > 0 && `Recesión ${t.recesion} mm`,
+                    t.bolsa !== "" && t.bolsa != null && Number(t.bolsa) > 0 && `Bolsa ${t.bolsa} mm`, t.sangrado && "Sangrado"].filter(Boolean).join(" · ");
+                  return (
+                    <tr key={num} className={String(selected) === String(num) ? "sel" : ""} onClick={() => onSelect(Number(num), true)}>
+                      <td data-l="Pieza"><b>{num}</b><div className="odg-sub">{nombreDiente(num)}</div></td>
+                      <td data-l="Estado"><span style={{ color: est?.color, fontWeight: 700 }}>{est?.label}</span></td>
+                      <td data-l="Superficies">{resumenSuperficies(t) || "—"}</td>
+                      <td data-l="Raíz">{rz && rz.id !== "sana" ? <span style={{ color: rz.color, fontWeight: 600 }}>{rz.label}</span> : "—"}</td>
+                      <td data-l="Periodonto">{perio || "—"}</td>
+                      <td data-l="Diagnóstico">{Array.isArray(t.dx) && t.dx.length ? t.dx.map((d) => `${d.c} ${d.d}`).join("; ") : "—"}</td>
+                      <td data-l="Nota">{t.nota || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function btnStyle(bg, color) {
-  return {
-    padding: '3px 10px', borderRadius: 6, fontSize: 12,
-    background: bg, color, border: `1px solid ${color}44`,
-    cursor: 'pointer', fontWeight: 600,
-  };
+const CSS = `
+.odg{--odg-acento:${ACENTO};color:${INK}}
+.odg-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
+.odg-denticion{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px}
+.odg-denticion button{border:0;background:transparent;padding:5px 14px;border-radius:8px;font-size:12.5px;font-weight:600;color:${MUTED};cursor:pointer}
+.odg-denticion button.on{background:#fff;color:${INK};box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.odg-edad{font-size:12px;color:${MUTED}}
+.odg-indices{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.odg-indices span{font-size:12px;background:#fff;border:1px solid ${LINEA};border-radius:999px;padding:4px 11px;color:#334155}
+.odg-indices b{color:${INK};margin-right:3px}.odg-indices small{color:#94a3b8}
+.odg-tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.odg-tool{display:inline-flex;align-items:center;gap:6px;border:1.5px solid ${LINEA};background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;color:#475569;cursor:pointer;transition:all .15s}
+.odg-tool:hover{border-color:#cbd5e1;background:#f8fafc}
+.odg-tool.on{font-weight:700;box-shadow:0 0 0 3px rgba(15,23,42,.05)}
+.odg-sw-mini{display:inline-block;width:11px;height:11px;border-radius:3px;border:1.5px solid;flex-shrink:0}
+.odg-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+@media (min-width:1440px){.odg-layout.con-panel{grid-template-columns:minmax(0,1fr) 370px}}
+.odg-chart{background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%);border:1px solid ${LINEA};border-radius:16px;padding:10px 6px 6px;min-width:0}
+.odg-arcada{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.odg-arcada + .odg-arcada{border-top:1px dashed ${LINEA};margin-top:6px;padding-top:6px}
+.odg-svg{display:block;width:100%;height:auto;margin:0 auto;user-select:none}
+.odg-hint{font-size:11px;color:#94a3b8;text-align:center;padding:4px 6px 2px}
+@media (min-width:900px){.odg-hint{display:none}}
+.odg-panel-wrap{min-width:0;scroll-margin-top:80px}
+@media (min-width:1440px){.odg-panel-wrap{position:sticky;top:12px}}
+.odg-panel{background:#fff;border:1px solid ${LINEA};border-radius:16px;padding:14px 16px 16px;box-shadow:0 10px 30px -18px rgba(15,23,42,.35)}
+.odg-panel-body{display:grid;grid-template-columns:minmax(0,1fr);column-gap:24px}
+@media (min-width:900px) and (max-width:1439px){.odg-panel-body{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.odg-col+.odg-col>.odg-sec:first-child{margin-top:2px}}
+.odg-panel-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.odg-num{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#fb923c,${ACENTO});color:#fff;font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 14px -6px ${ACENTO}}
+.odg-x{border:0;background:#f1f5f9;width:32px;height:32px;border-radius:9px;color:${MUTED};cursor:pointer;flex-shrink:0}
+.odg-preview{display:flex;align-items:center;justify-content:center;gap:18px;background:#f8fafc;border-radius:12px;padding:8px;margin-bottom:8px}
+.odg-preview-img{display:flex;align-items:center;justify-content:center;height:124px}
+.odg-sec{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin:12px 0 6px}
+.odg-chips{display:flex;flex-wrap:wrap;gap:5px}
+.odg-chip{border:1.5px solid ${LINEA};background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;color:#475569;cursor:pointer}
+.odg-chip.on{font-weight:700}
+.odg-chip:disabled{cursor:default}
+.odg-surfs{display:flex;flex-direction:column;gap:6px}
+.odg-surf{display:grid;grid-template-columns:26px minmax(0,1fr) 128px;align-items:center;gap:8px}
+.odg-surf .odg-icdas{grid-column:2 / 4}
+.odg-sw{width:26px;height:22px;border-radius:6px;border:1.5px solid;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;color:#0f172a;background-clip:padding-box;text-shadow:0 0 3px #fff}
+.odg-surf-lbl{font-size:12.5px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odg-perio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.odg-perio label{font-size:11px;color:${MUTED};display:block;margin-bottom:3px}
+.odg-perio .odg-check{grid-column:1 / -1;display:flex;align-items:center;gap:7px;font-size:12.5px;color:#334155;margin:0}
+.odg-seg{display:flex;border:1px solid ${LINEA};border-radius:8px;overflow:hidden}
+.odg-seg button{flex:1;border:0;background:#fff;font-size:11.5px;padding:4px 0;color:${MUTED};cursor:pointer}
+.odg-seg button+button{border-left:1px solid ${LINEA}}
+.odg-seg button.on{background:#fff7ed;color:#c2410c;font-weight:800}
+.odg-dx{display:inline-flex;align-items:center;gap:5px;background:#f1f5f9;border-radius:8px;padding:3px 4px 3px 8px;font-size:11.5px;color:#334155}
+.odg-dx b{color:${INK}}
+.odg-dx button{border:0;background:transparent;color:#94a3b8;padding:0 2px;cursor:pointer}
+.odg-panel-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:14px}
+.odg-btn-acento{background:${ACENTO};color:#fff;border:0}
+.odg-btn-acento:hover{background:#c2410c;color:#fff}
+.odg-leyenda{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 2px 4px;font-size:11.5px;color:#475569}
+.odg-leyenda>span{display:inline-flex;align-items:center;gap:5px}
+.odg-hallazgos{margin-top:16px;border:1px solid ${LINEA};border-radius:16px;background:#fff;overflow:hidden}
+.odg-h-title{padding:12px 16px;font-weight:800;font-size:14px;color:${INK};border-bottom:1px solid ${LINEA};display:flex;align-items:center}
+.odg-h-title span{margin-left:8px;background:#fff7ed;color:#c2410c;border-radius:999px;font-size:11.5px;padding:1px 9px}
+.odg-vacio{padding:18px 16px;color:#94a3b8;font-size:13px}
+.odg-tabla-wrap{overflow-x:auto}
+.odg-tabla{width:100%;border-collapse:collapse;font-size:12.5px}
+.odg-tabla th{text-align:left;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;font-weight:800;padding:8px 12px;background:#f8fafc;white-space:nowrap}
+.odg-tabla td{padding:9px 12px;border-top:1px solid #f1f5f9;vertical-align:top;color:#334155}
+.odg-tabla tr{cursor:pointer}
+.odg-tabla tbody tr:hover{background:#fffbf5}
+.odg-tabla tr.sel{background:#fff7ed}
+.odg-sub{font-size:11px;color:#94a3b8}
+@media (max-width:700px){
+  .odg-indices{margin-left:0}
+  .odg-tabla thead{display:none}
+  .odg-tabla,.odg-tabla tbody,.odg-tabla tr,.odg-tabla td{display:block;width:100%}
+  .odg-tabla tr{border-top:1px solid ${LINEA};padding:8px 4px}
+  .odg-tabla td{border:0;padding:2px 12px;display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px}
+  .odg-tabla td::before{content:attr(data-l);font-size:10.5px;font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;padding-top:2px}
+  .odg-surf{grid-template-columns:26px minmax(0,1fr) 118px}
 }
+`;

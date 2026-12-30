@@ -1,6 +1,6 @@
 import { useRef, useState, useCallback, useMemo, Suspense } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, RoundedBox, Html, Environment } from "@react-three/drei";
+import { OrbitControls, RoundedBox, Html } from "@react-three/drei";
 import * as THREE from "three";
 import { CONDITIONS, UPPER_TEETH, LOWER_TEETH, SURFACE_LABEL } from "./constantes_odontologia";
 
@@ -586,7 +586,9 @@ export default function Odontograma3D({ value={}, onChange, readOnly=false }) {
         <Canvas shadows camera={{position:[0,4,13],fov:40}}
           gl={{antialias:true}} style={{width:'100%',height:'100%'}}>
           <Suspense fallback={null}>
-            <Environment preset="studio"/>
+            {/* Iluminación propia: antes se descargaba un "Environment" de un servidor externo y,
+                si esa descarga fallaba o tardaba, el 3D se quedaba en negro. */}
+            <hemisphereLight args={["#ffffff", "#3b4a63", 0.85]}/>
             <ambientLight intensity={0.55}/>
             <directionalLight position={[5,8,5]} intensity={0.9} castShadow
               shadow-mapSize={[1024,1024]}/>

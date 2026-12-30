@@ -161,6 +161,24 @@ const initPlan = () => ({
 });
 
 // ─── Componente principal ─────────────────────────────────────────────────────
+// Diseño adaptable: las columnas fijas se apilan en pantallas angostas.
+const CSS_CONSULTA = `
+.cod-page{padding:20px 24px;max-width:1480px;margin:0 auto}
+.cod-page select,.cod-page input,.cod-page textarea{min-width:0;max-width:100%}
+@media (max-width:1100px){.cod-lado-der{grid-template-columns:minmax(0,1fr) !important}}
+@media (max-width:900px){
+  .cod-page{padding:14px 12px}
+  .cod-lado,.cod-3col{grid-template-columns:minmax(0,1fr) !important}
+}
+@media (max-width:640px){
+  .cod-page{padding:10px 8px}
+  .cod-2col{grid-template-columns:minmax(0,1fr) !important}
+  .cod-fila{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  .cod-fila > button:last-child{grid-column:1 / -1;min-height:34px}
+  .cod-page [role=tablist] button{padding:8px 11px !important;font-size:12.5px !important}
+}
+`;
+
 export default function ConsultaOdontologia() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -693,7 +711,8 @@ export default function ConsultaOdontologia() {
   }
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 1100, margin: '0 auto' }}>
+    <div className="cod-page">
+      <style>{CSS_CONSULTA}</style>
 
       {/* ── Mensaje toast ── */}
       {msg && (
@@ -757,7 +776,7 @@ export default function ConsultaOdontologia() {
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontWeight: 800, fontSize: 17, letterSpacing: '.02em',
           }}>
-            {paciente ? `${(paciente.nombre || '')[0] || ''}${(paciente.apellido || '')[0] || ''}`.toUpperCase() : <i className="bi bi-person" />}
+            {paciente ? `${(paciente.nombres || paciente.nombre || '')[0] || ''}${(paciente.apellidos || paciente.apellido || '')[0] || ''}`.toUpperCase() : <i className="bi bi-person" />}
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: COLOR_D }}>
@@ -765,7 +784,7 @@ export default function ConsultaOdontologia() {
             </div>
             {paciente && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 20, fontWeight: 800, color: INK }}>{paciente.nombre} {paciente.apellido}</span>
+                <span style={{ fontSize: 20, fontWeight: 800, color: INK }}>{paciente.nombres || paciente.nombre} {paciente.apellidos || paciente.apellido}</span>
                 {paciente.fecha_nacimiento && (
                   <span style={{ fontSize: 12, fontWeight: 600, color: MUTED, background: '#f1f5f9', borderRadius: 999, padding: '2px 10px' }}>
                     {dayjs().diff(dayjs(paciente.fecha_nacimiento), 'year')} años
@@ -873,7 +892,7 @@ export default function ConsultaOdontologia() {
                   <h3 style={{ margin: 0, color: COLOR_D, fontSize: 16 }}>Odontograma del paciente</h3>
                   {/* Toggle 2D / 3D */}
                   <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden', border: `1px solid ${BORDER}` }}>
-                    {[['2d','2D Clásico'],['3d','3D Interactivo']].map(([mode, label]) => (
+                    {[['2d','Ilustrado'],['3d','3D Interactivo']].map(([mode, label]) => (
                       <button key={mode}
                         onClick={() => setOdoView(mode)}
                         style={{
@@ -918,7 +937,7 @@ export default function ConsultaOdontologia() {
               TAB: SESIÓN / CONSULTA
           ══════════════════════════════════════════ */}
           {tab === 'sesion' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 20, alignItems: 'start' }}>
+            <div className="cod-lado" style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 20, alignItems: 'start' }}>
 
               {/* Lista de sesiones previas */}
               <div style={{ ...CARD, padding: 14 }}>
@@ -1017,7 +1036,7 @@ export default function ConsultaOdontologia() {
                   {/* Examen clínico estomatológico (HC-03) */}
                   <div>
                     <label style={lbl}>Examen clínico estomatológico (HC-03)</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                    <div className="cod-3col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                       {EXAMEN_CLINICO_GRUPOS.map(g => (
                         <div key={g.key}>
                           <div style={{ fontSize: 11, color: '#64748b', marginBottom: 2 }}>{g.label}</div>
@@ -1037,7 +1056,7 @@ export default function ConsultaOdontologia() {
                   {/* Detalle de la higiene oral */}
                   <div>
                     <label style={lbl}>Detalle de la higiene oral</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: 10, background: BG_LIGHT, borderRadius: 8, border: `1px solid ${BORDER}` }}>
+                    <div className="cod-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: 10, background: BG_LIGHT, borderRadius: 8, border: `1px solid ${BORDER}` }}>
                       {HIGIENE_DETALLE_CAMPOS.map(c => (
                         <div key={c.key}>
                           <div style={{ fontSize: 11, color: '#64748b', marginBottom: 2 }}>{c.label}</div>
@@ -1083,7 +1102,7 @@ export default function ConsultaOdontologia() {
                       <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>Sin hallazgos registrados</div>
                     )}
                     {!readOnly && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '70px 1fr 36px', gap: 6, marginTop: 6 }}>
+                      <div className="cod-fila" style={{ display: 'grid', gridTemplateColumns: '70px 1fr 36px', gap: 6, marginTop: 6 }}>
                         <select value={nuevoHallazgo.pieza} onChange={e => setNuevoHallazgo(h => ({ ...h, pieza: e.target.value }))} style={inputStyle}>
                           <option value="">Pieza</option>
                           {TODAS_LAS_PIEZAS.map(p => <option key={p} value={p}>{p}</option>)}
@@ -1111,7 +1130,7 @@ export default function ConsultaOdontologia() {
                       </div>
                     ))}
                     {!readOnly && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '70px 100px 1fr 150px 36px', gap: 6, marginTop: 6 }}>
+                      <div className="cod-fila" style={{ display: 'grid', gridTemplateColumns: '70px 100px 1fr 150px 36px', gap: 6, marginTop: 6 }}>
                         <input value={nuevoProc.diente} onChange={e => setNuevoProc(p => ({ ...p, diente: e.target.value }))}
                           placeholder="Diente" style={inputStyle} />
                         <input value={nuevoProc.superficie} onChange={e => setNuevoProc(p => ({ ...p, superficie: e.target.value }))}
@@ -1160,7 +1179,7 @@ export default function ConsultaOdontologia() {
                   </div>
 
                   {/* Próxima cita */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="cod-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <div>
                       <label style={lbl}>Próxima cita / Seguimiento</label>
                       <input type="text"
@@ -1317,7 +1336,7 @@ export default function ConsultaOdontologia() {
                         ))}
 
                         {/* Agregar ítem a esta fase */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '70px 1fr 130px 100px 36px', gap: 6, marginTop: 8 }}>
+                        <div className="cod-fila" style={{ display: 'grid', gridTemplateColumns: '70px 1fr 130px 100px 36px', gap: 6, marginTop: 8 }}>
                           <input value={draft.pieza} onChange={e => setDraftItemFase(fase.id, { pieza: e.target.value })}
                             placeholder="Pieza" style={inputStyle} />
                           <select value={draft.procedimiento} style={inputStyle} title="Al elegir un procedimiento se sugiere el precio del catálogo de servicios"
@@ -1358,10 +1377,10 @@ export default function ConsultaOdontologia() {
               </div>
 
               {/* Términos del presupuesto + inversión total */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 260px', gap: 16, marginTop: 20, alignItems: 'start' }}>
+              <div className="cod-lado-der" style={{ display: 'grid', gridTemplateColumns: '1fr 260px', gap: 16, marginTop: 20, alignItems: 'start' }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 12, color: '#334155', marginBottom: 8 }}>Términos del presupuesto</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                  <div className="cod-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
                     <div>
                       <label style={lbl}>Vigencia (días)</label>
                       <input type="number" value={plan.vigencia_dias}
@@ -1415,7 +1434,7 @@ export default function ConsultaOdontologia() {
                 </button>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+              <div className="cod-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
 
                 {/* Motivo inicial */}
                 <div style={{ gridColumn: '1 / -1' }}>
@@ -1506,7 +1525,7 @@ export default function ConsultaOdontologia() {
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontSize: 14, padding: 0 }}>✕</button>
                       </div>
                     ))}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px 1fr 36px', gap: 6, marginTop: 6 }}>
+                    <div className="cod-fila" style={{ display: 'grid', gridTemplateColumns: '1fr 120px 1fr 36px', gap: 6, marginTop: 6 }}>
                       <input value={nuevoMed.nombre} onChange={e => setNuevoMed(m => ({ ...m, nombre: e.target.value }))}
                         placeholder="Medicamento" style={inputStyle} />
                       <input value={nuevoMed.dosis} onChange={e => setNuevoMed(m => ({ ...m, dosis: e.target.value }))}
@@ -1577,7 +1596,7 @@ export default function ConsultaOdontologia() {
                 {/* Antecedentes dentales */}
                 <div style={{ gridColumn: '1 / -1', padding: 14, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
                   <div style={{ fontWeight: 700, color: '#334155', marginBottom: 10, fontSize: 13 }}>🦷 Antecedentes odontológicos</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                  <div className="cod-3col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                     {[
                       ['ortodoncia_previa', 'Ortodoncia previa'],
                       ['implantes_previos', 'Implantes previos'],
@@ -1633,7 +1652,7 @@ export default function ConsultaOdontologia() {
                       style={{ marginTop: 2 }} />
                     Declaro que la información proporcionada es verdadera y completa. No he omitido ningún dato sobre mi estado de salud.
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="cod-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     <div>
                       <label style={lbl}>Firma del paciente / tutor (nombre)</label>
                       <input type="text" value={historia.firma_paciente_nombre}
@@ -1678,7 +1697,7 @@ export default function ConsultaOdontologia() {
 
                 {showFormEstudio && (
                   <div style={{ padding: 14, background: BG_LIGHT, borderRadius: 10, border: `1px solid ${BORDER}`, marginBottom: 14 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 8, marginBottom: 8 }}>
+                    <div className="cod-fila" style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 8, marginBottom: 8 }}>
                       <select value={formEstudio.tipo} onChange={e => setFormEstudio(f => ({ ...f, tipo: e.target.value }))} style={inputStyle}>
                         {['LABORATORIO', 'IMAGENOLOGIA', 'OTRO'].map(t => <option key={t} value={t}>{t}</option>)}
                       </select>

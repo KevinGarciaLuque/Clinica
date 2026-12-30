@@ -703,4 +703,14 @@ module.exports = [
     importante: false,
     modulos: ["control_prenatal"],
   },
+  {
+    clave: "odontograma-ilustrado",
+    version: "1.82",
+    titulo: "Odontograma ilustrado y diagnóstico por pieza",
+    descripcion: "El odontograma ahora muestra cada diente ilustrado con corona, raíz y encía, más su vista oclusal. Al tocar un diente se abre su ficha: estado, hallazgo de cada superficie con código ICDAS, raíz, movilidad, recesión, bolsa, diagnóstico CIE-10 y nota. Abajo verá la tabla de hallazgos y el índice CPO-D.",
+    icono: "bi-grid-3x3-gap-fill",
+    audiencia: "MEDICOS",
+    importante: true,
+    modulos: ["consulta_odontologica"],
+  },
 ];
