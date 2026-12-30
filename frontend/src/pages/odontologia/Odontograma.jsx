@@ -417,7 +417,7 @@ function encia1(W, h, sup) {
   return `M0,${borde} L0,${pap} Q${W / 2},${2 * mid - pap} ${W},${pap} L${W},${borde} Z`;
 }
 
-function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl, ry, suave }) {
+function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl, ry, suave, fo = 0 }) {
   const { num, w: W, x, z, ang } = d;
   const arco = sup ? "sup" : "inf";
   const tipo = toothType(num);
@@ -454,12 +454,13 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
       {/* Encía continua siguiendo la arcada: cara externa e interna */}
       {[0, -T].map((zz, i) => (
         <svg key={i} className="odg3-encia" width={W + 2} height={h} viewBox={`0 0 ${W + 2} ${h}`}
-          style={{ left: -1, transform: `translateZ(${zz}px)${i ? " rotateY(180deg)" : ""}` }}>
+          style={{ left: -1, opacity: 1 - fo * 0.85, transform: `translateZ(${zz}px)${i ? " rotateY(180deg)" : ""}` }}>
           <path d={encia1(W + 2, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} />
         </svg>
       ))}
       {/* Dibujo del diente que siempre mira a la cámara */}
-      <div className="odg3-sprite" style={{ width: SW, height: h, left: (W - SW) / 2, transform: `translateZ(${-T / 2}px) rotateY(${-(ang + ry)}deg)`, transition: trans }}
+      <div className="odg3-sprite" style={{ width: SW, height: h, left: (W - SW) / 2, transform: `translateZ(${-T / 2}px) rotateY(${-(ang + ry)}deg)`, transition: trans,
+        opacity: 1 - fo, pointerEvents: fo > 0.8 ? "none" : undefined }}
         onClick={() => onSelect(num)}>
         <svg width={SW} height={h} viewBox={`0 0 ${SW} ${h}`} style={{ display: "block", overflow: "visible" }}>
           <title>{`${num} · ${nombreDiente(num)}${resumenSuperficies(t) ? ` — ${resumenSuperficies(t)}` : ""}`}</title>
@@ -484,16 +485,25 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
   const h = BH * sc;
   const sup = temporal ? UPPER_TEMPORAL_ROW.filter(Boolean) : UPPER_TEETH;
   const inf = temporal ? LOWER_TEMPORAL_ROW.filter(Boolean) : LOWER_TEETH;
-  const gS = useMemo(() => geoArco(sup, "sup", h, 0.86), [sup, h]);
-  const gI = useMemo(() => geoArco(inf, "inf", h, 0.84), [inf, h]);
   const [rot, setRot] = useState({ rx: -24, ry: 0 });
   const [zoom, setZoom] = useState(1);
+  const [ancho, setAncho] = useState(900);
+  const [altoFull, setAltoFull] = useState(600);
+  const [full, setFull] = useState(false);
+  // Tamaño en pantalla: los dientes se dibujan a su tamaño real (no se estiran), así no se pixelan al acercar.
+  const anchoBase = useMemo(() => geoArco(sup, "sup", h, 0.86).ancho, [sup, h]);
+  const altoBase = ancho < 600 ? 340 : 560;
+  const alto = full ? altoFull : altoBase;
+  const fit = Math.min(1.35, (ancho - 30) / (anchoBase + 90), (alto - 30) / (h * 2 + 160));
+  // Al agrandar se dibuja a tamaño real (nítido); al achicar se reduce todo junto (números y encía incluidos).
+  const escalaTotal = fit * zoom;
+  const hz = Math.round(h * Math.max(1, escalaTotal) * 10) / 10;
+  const escalaCss = escalaTotal / (hz / h);
+  const gS = useMemo(() => geoArco(sup, "sup", hz, 0.86), [sup, hz]);
+  const gI = useMemo(() => geoArco(inf, "inf", hz, 0.84), [inf, hz]);
   const [verSup, setVerSup] = useState(true);
   const [verInf, setVerInf] = useState(true);
   const [arrastrando, setArrastrando] = useState(false);
-  const [full, setFull] = useState(false);
-  const [ancho, setAncho] = useState(900);
-  const [altoFull, setAltoFull] = useState(600);
   const raiz = useRef(null), escena = useRef(null), drag = useRef(null), movido = useRef(false);
 
   useEffect(() => {
@@ -559,13 +569,12 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
   const elegir = (num, keep) => { if (movido.current) return; onSelect(num, keep); };
   const surf = (num, sk) => { if (movido.current) return; onSurface(num, sk); };
 
-  const altoBase = ancho < 600 ? 340 : 560;
-  const alto = full ? altoFull : altoBase;
-  const fit = Math.min(1.35, (ancho - 30) / (gS.ancho + 90), (alto - 30) / (h * 2 + 160));
-  const escala = fit * zoom;
   const centroZ = (gS.fondo + gI.fondo) / 4;
   // Desde arriba se ven las caras oclusales; de frente no hacen falta
   const mostrarOcl = Math.abs(rot.rx) > 10;
+  // Vista desde arriba/abajo: los dibujos de frente quedan de canto; se desvanecen y queda la cara oclusal.
+  const fArriba = Math.max(0, Math.min(1, (Math.abs(rot.rx) - 50) / 14));
+  const fSup = rot.rx > 0 ? fArriba : 0, fInf = rot.rx < 0 ? fArriba : 0;
 
   return (
     <div ref={raiz} className={`odg3 ${full ? "full" : ""}`}>
@@ -603,15 +612,15 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
       </div>
       <div ref={escena} className="odg3-escena" style={{ height: alto, cursor: arrastrando ? "grabbing" : "grab" }} onPointerDown={onDown}>
         <div className="odg3-stage" style={{
-          transform: `scale(${escala}) rotateX(${rot.rx}deg) rotateY(${rot.ry}deg) translateZ(${-centroZ}px)`,
+          transform: `scale(${escalaCss}) rotateX(${rot.rx}deg) rotateY(${rot.ry}deg) translateZ(${-centroZ}px)`,
           transition: arrastrando ? "none" : "transform .55s cubic-bezier(.2,.7,.2,1)",
         }}>
           {verSup && gS.dientes.map((d) => (
-            <Diente3D key={d.num} d={d} sup h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
+            <Diente3D key={d.num} d={d} sup h={hz} fo={fSup} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
               onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} ry={rot.ry} suave={!arrastrando} />
           ))}
           {verInf && gI.dientes.map((d) => (
-            <Diente3D key={d.num} d={d} sup={false} h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
+            <Diente3D key={d.num} d={d} sup={false} h={hz} fo={fInf} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
               onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} ry={rot.ry} suave={!arrastrando} />
           ))}
         </div>
