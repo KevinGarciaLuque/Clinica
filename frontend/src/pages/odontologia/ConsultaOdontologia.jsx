@@ -927,7 +927,8 @@ export default function ConsultaOdontologia() {
                     Cargando odontograma 3D...
                   </div>
                 }>
-                  <Odontograma3D value={odontograma} onChange={setOdontograma} />
+                  <Odontograma3D value={odontograma} onChange={setOdontograma}
+                    edad={paciente?.fecha_nacimiento ? dayjs().diff(dayjs(paciente.fecha_nacimiento), 'year') : null} />
                 </Suspense>
               )}
             </div>

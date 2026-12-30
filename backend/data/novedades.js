@@ -713,4 +713,14 @@ module.exports = [
     importante: true,
     modulos: ["consulta_odontologica"],
   },
+  {
+    clave: "odontograma-3d-diagnostico",
+    version: "1.83",
+    titulo: "El 3D muestra el diagnóstico y abre en pantalla completa",
+    descripcion: "Lo que diagnostica en el odontograma ilustrado ahora también se ve en el 3D: conductos tratados, lesiones en la raíz, implantes, coronas, dientes por extraer o ausentes y movilidad. También tiene dentición temporal y un botón para verlo en pantalla completa.",
+    icono: "bi-badge-3d",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["consulta_odontologica"],
+  },
 ];
