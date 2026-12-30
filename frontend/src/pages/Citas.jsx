@@ -397,13 +397,8 @@ export default function Citas() {
   const puedeAbrirConsulta = ["MEDICO", "ADMIN", "SUPER_ADMIN"].includes(user?.tipo);
   const tieneMod = (clave) => (modulos || []).some(m => m.clave === clave);
   const abrirConsulta = async (cita) => {
-    const soloOdonto = tieneMod("consulta_odontologica") && !tieneMod("consulta");
     const soloPsico  = tieneMod("consulta_psicologica") && !tieneMod("consulta");
-    if (soloOdonto) {
-      // El backend de odontología pasa la cita a EN ATENCIÓN al iniciar la sesión
-      navigate(`/odontologia/consulta?paciente_id=${cita.paciente_id}&cita_id=${cita.id}`);
-      return;
-    }
+    // Odontología también se atiende dentro de la Consulta (pestaña «Odontología»)
     if (!["EN_ATENCION", "COMPLETADA"].includes(cita.estado)) {
       try { await api.patch(`/citas/${cita.id}/estado`, { estado: "EN_ATENCION" }); } catch { /* no bloquea abrir la consulta */ }
     }

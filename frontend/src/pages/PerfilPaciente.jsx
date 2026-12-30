@@ -751,28 +751,13 @@ export default function PerfilPaciente() {
 
   // ── Consulta: mismo flujo que en listado de pacientes ─────────────────────
   const soloPsicologia  = tieneModulo("consulta_psicologica") && !tieneModulo("consulta");
-  const soloOdontologia = tieneModulo("consulta_odontologica") && !tieneModulo("consulta");
 
   // extra: parámetros que se agregan a la consulta (ej. "&estetica=procedimiento" desde la pestaña Estética)
   const handleConsultaClick = async (pacienteTarget, extra = "") => {
     if (!pacienteTarget?.id) return;
     extraConsultaRef.current = extra;
-    if (soloOdontologia) {
-      // Si el paciente tiene cita hoy, la consulta se abre ligada a ella: al iniciar pasa a
-      // EN ATENCIÓN y al firmar se completa. Sin cita (paciente de paso) se abre igual que antes.
-      setCheckingCita(true);
-      try {
-        const hoy = dayjs().format("YYYY-MM-DD");
-        const r = await api.get("/citas", { params: { desde: hoy, hasta: hoy, paciente_id: pacienteTarget.id } });
-        const citaHoy = (r.data.data || []).find(c => !["CANCELADA", "NO_ASISTIO", "COMPLETADA"].includes(c.estado));
-        navigate(`/odontologia/consulta?paciente_id=${pacienteTarget.id}${citaHoy ? `&cita_id=${citaHoy.id}` : ""}`);
-      } catch {
-        navigate(`/odontologia/consulta?paciente_id=${pacienteTarget.id}`);
-      } finally {
-        setCheckingCita(false);
-      }
-      return;
-    }
+    // Odontología también entra por la Consulta (pestaña «Odontología»): así la atención queda
+    // registrada como cita EN ATENCIÓN y aparece en «Consultas de hoy».
     setCheckingCita(true);
     try {
       const hoy = dayjs().format("YYYY-MM-DD");
@@ -2646,8 +2631,6 @@ export default function PerfilPaciente() {
             setShowConsultaModal(false);
             if (soloPsicologia) {
               navigate(`/psicologia/consulta?paciente_id=${consultaPaciente.id}&sesion_id=nueva`);
-            } else if (soloOdontologia) {
-              navigate(`/odontologia/consulta?paciente_id=${consultaPaciente.id}${citaId ? `&cita_id=${citaId}` : ''}`);
             } else {
               navigate(rutaConsulta(funcionClinica, consultaPaciente.id, citaId) + extraConsultaRef.current);
             }
