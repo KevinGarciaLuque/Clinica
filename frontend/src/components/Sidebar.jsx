@@ -159,9 +159,10 @@ function getMenuSections(tipo, modulos) {
   if (tienePsico && !tieneConsulta) {
     mainItems = mainItems.filter(m => m.to !== "/estudios");
   }
-  // Clínica dental: ocultar "Consulta" genérica (la reemplaza "Consulta Odontológica")
-  if (tieneOdonto && tieneConsulta) {
-    mainItems = mainItems.filter(m => m.to !== "/consulta");
+  // Clínica dental: la odontología se atiende dentro de "Consulta" (pestaña «Odontología»),
+  // así que no se muestra un menú aparte. La pantalla sigue existiendo (enlaces del perfil).
+  if (tieneOdonto && (tieneConsulta || tipo === "MEDICO" || tipo === "ADMIN")) {
+    mainItems = mainItems.filter(m => m.to !== "/odontologia/consulta");
   }
 
   // MEDICO y ADMIN siempre deben ver Consulta (excepto en clínicas exclusivamente de psicología)
