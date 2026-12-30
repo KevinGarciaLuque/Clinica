@@ -476,6 +476,20 @@ export default function Odontograma3D({ value={}, onChange, readOnly=false, edad
       window.removeEventListener('keydown', conEsc, true);
     };
   }, []);
+  // Altura del 3D en pantalla completa: se calcula en píxeles (si queda "automática",
+  // algunos navegadores le dan altura cero y el 3D no se dibuja).
+  const [altoFull, setAltoFull] = useState(600);
+  useEffect(() => {
+    if (!full) return undefined;
+    const medir = () => {
+      const top = containerRef.current?.getBoundingClientRect().top ?? 150;
+      setAltoFull(Math.max(320, Math.round(window.innerHeight - top - 40)));
+    };
+    medir();
+    const t1 = setTimeout(medir, 120), t2 = setTimeout(medir, 450);
+    window.addEventListener('resize', medir);
+    return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener('resize', medir); };
+  }, [full]);
   const togglePantallaCompleta = useCallback(() => {
     const el = rootRef.current;
     const enNativo = document.fullscreenElement || document.webkitFullscreenElement;
@@ -722,7 +736,7 @@ export default function Odontograma3D({ value={}, onChange, readOnly=false, edad
         style={{
           position:'relative',borderRadius:12,overflow:'hidden',
           background:'linear-gradient(135deg,#0c1524 0%,#172035 60%,#0a1020 100%)',
-          border:'1px solid #1e3a5f',height:full?'auto':490, flex:full?'1 1 auto':undefined, minHeight:full?320:undefined,
+          border:'1px solid #1e3a5f',height:full?altoFull:490, flexShrink:0,
           boxShadow:'0 4px 24px #0008',
         }}>
         <Canvas shadows camera={{position:[0,3.4,10.5],fov:40}}
