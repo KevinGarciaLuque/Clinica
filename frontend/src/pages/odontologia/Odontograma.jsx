@@ -411,6 +411,29 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
   const lingual = IMG_LINGUAL[arco]?.[tipo];
   const iw = anchoImg(num, arco, h);
   const cara = { position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" };
+  // Volumen: el diente tiene grosor (de vestibular a lingual) igual al tamaño de su cara oclusal.
+  // Se rellena con capas de su silueta, más oscuras hacia el centro, para que de lado se vea sólido.
+  const T = est === "ausente" ? 2 : s;
+  const nCapas = est === "ausente" ? 0 : Math.max(6, Math.round(T / 1.6));
+  const capas = [];
+  for (let k = 1; k < nCapas; k++) {
+    const f = k / nCapas;
+    capas.push({ z: -T * f, b: 0.98 - Math.sin(f * Math.PI) * 0.14 });
+  }
+  const cej = Math.round((sup ? 1 - CORONA.sup : CORONA.inf) * 100);
+  const tono = (hex, b) => {
+    const n = parseInt(hex.slice(1), 16);
+    const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * b));
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+  };
+  const corona = tieneCond(t, "corona") ? "#e9c46a" : "#f3ede2";
+  const raizC = "#e6d3a6";
+  const gradCapa = (b) => sup
+    ? `linear-gradient(180deg, ${tono(raizC, b)} 0%, ${tono(raizC, b)} ${cej - 2}%, ${tono(corona, b)} ${cej + 2}%, ${tono(corona, b)} 100%)`
+    : `linear-gradient(180deg, ${tono(corona, b)} 0%, ${tono(corona, b)} ${cej - 2}%, ${tono(raizC, b)} ${cej + 2}%, ${tono(raizC, b)} 100%)`;
+  const mascara = `url(${IMG[arco][tipo]})`;
+  const enciaClip = `path('${encia1(W, h, sup)}')`;
+  const flipFrente = ladoDerecho(num) ? undefined : `translate(${W},0) scale(-1,1)`;
   return (
     <div className="odg3-diente" style={{ width: W, height: h, transform: `translate3d(${x - W / 2}px,${yTop}px,${z}px) rotateY(${ang}deg)` }}>
       {/* Cara vestibular (frente) */}
@@ -421,8 +444,18 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
           <Hallazgos num={num} cx={W / 2} y={0} h={h} t={t} />
         </svg>
       </div>
+      {/* Capas interiores (grosor del diente) */}
+      {capas.map((c, i) => (
+        <div key={i} className="odg3-capa" style={{ transform: `translateZ(${c.z}px)` }} onClick={() => onSelect(num)}>
+          <div className="odg3-sil" style={{
+            left: (W - iw) / 2, width: iw, background: gradCapa(c.b), opacity: est === "incluido" ? 0.55 : 1,
+            WebkitMaskImage: mascara, maskImage: mascara, transform: flipFrente ? "scaleX(-1)" : undefined,
+          }} />
+          <div className="odg3-enc" style={{ clipPath: enciaClip, WebkitClipPath: enciaClip, background: tono("#e3849a", c.b) }} />
+        </div>
+      ))}
       {/* Cara lingual / palatina (atrás) */}
-      <div style={{ ...cara, transform: "rotateY(180deg)" }} onClick={() => onSelect(num)}>
+      <div style={{ ...cara, transform: `translateZ(${-T}px) rotateY(180deg)` }} onClick={() => onSelect(num)}>
         <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ display: "block", cursor: "pointer" }}>
           <g opacity={est === "ausente" ? 0.13 : 1} transform={ladoDerecho(num) ? `translate(${W},0) scale(-1,1)` : undefined}>
             <image href={lingual || IMG[arco][tipo]} x={(W - iw) / 2} y={0} width={iw} height={h} preserveAspectRatio="none" />
@@ -435,7 +468,7 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
       {mostrarOcl && est !== "ausente" && (
         <div className="odg3-ocl" style={{
           width: s, height: s,
-          transform: `translate3d(${(W - s) / 2}px,${(sup ? h : 0) - s / 2}px,${-s / 2 - 1}px) rotateX(${sup ? -90 : 90}deg)`,
+          transform: `translate3d(${(W - s) / 2}px,${(sup ? h - 2 : 2) - s / 2}px,${-T / 2}px) rotateX(${sup ? -90 : 90}deg)`,
         }}>
           <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ display: "block", overflow: "visible" }}>
             <Oclusal num={num} x={0} y={0} s={s} t={t} uid={`${uid}-a3`} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
@@ -536,7 +569,7 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
   const escala = fit * zoom;
   const centroZ = (gS.fondo + gI.fondo) / 4;
   // Desde arriba se ven las caras oclusales; de frente no hacen falta
-  const mostrarOcl = Math.abs(rot.rx) > 18;
+  const mostrarOcl = Math.abs(rot.rx) > 10;
 
   return (
     <div ref={raiz} className={`odg3 ${full ? "full" : ""}`}>
@@ -1008,7 +1041,7 @@ const CSS = `
   .odg-surf{grid-template-columns:26px minmax(0,1fr) 118px}
 }
 .odg3{position:relative}
-.odg3.full{position:fixed;inset:0;z-index:3000;background:#f8fafc;padding:10px 12px;overflow:auto}
+.odg3.full{position:fixed;inset:0;z-index:3000;background:#0b1a36;padding:10px 12px;overflow:auto}
 .odg3-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:2px 4px 8px}
 .odg3-vistas{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px}
 .odg3-vistas button{border:0;background:transparent;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;color:${MUTED};cursor:pointer;display:inline-flex;align-items:center;gap:5px}
@@ -1016,14 +1049,17 @@ const CSS = `
 .odg3-vistas button.on{background:#fff;color:${INK};box-shadow:0 1px 3px rgba(15,23,42,.12)}
 @media (max-width:760px){.odg3-vistas button span{display:none}}
 .odg3-escena{position:relative;overflow:hidden;border-radius:14px;perspective:1700px;perspective-origin:50% 45%;touch-action:none;user-select:none;
-  background:radial-gradient(ellipse at 50% 40%,#ffffff 0%,#f1f5f9 60%,#e2e8f0 100%);border:1px solid ${LINEA}}
+  background:radial-gradient(ellipse at 50% 38%,#1e3a6b 0%,#122a52 45%,#0b1a36 100%);border:1px solid #1e3a5f;box-shadow:inset 0 0 80px rgba(0,0,0,.35)}
+.odg3-capa{position:absolute;inset:0}
+.odg3-sil{position:absolute;top:0;bottom:0;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.odg3-enc{position:absolute;inset:0;pointer-events:none}
 .odg3-stage{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
 .odg3-diente{position:absolute;left:0;top:0;transform-style:preserve-3d}
 .odg3-ocl{position:absolute;left:0;top:0}
-.odg3-num{position:absolute;left:50%;transform:translateX(-50%);backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:10px;font-weight:700;color:${MUTED};padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
+.odg3-num{position:absolute;left:50%;transform:translateX(-50%);backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:10px;font-weight:700;color:#94a3b8;padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
 .odg3-num.atras{transform:translateX(-50%) rotateY(180deg)}
-.odg3-num.marca{color:${INK}}
+.odg3-num.marca{color:#fff}
 .odg3-num.on{background:${ACENTO};color:#fff}
 .odg3-full{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:10px;border:1px solid ${LINEA};background:rgba(255,255,255,.9);color:${INK};font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.12)}
-.odg3-ayuda{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:11px;color:#94a3b8;pointer-events:none}
+.odg3-ayuda{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:11px;color:rgba(203,213,225,.6);pointer-events:none}
 `;
