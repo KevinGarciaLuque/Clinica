@@ -28,6 +28,14 @@ import linInfIncisivo from "../../assets/odontograma/lin-inf-incisivo.webp";
 import linInfCanino from "../../assets/odontograma/lin-inf-canino.webp";
 import linInfPremolar from "../../assets/odontograma/lin-inf-premolar.webp";
 import linInfMolar from "../../assets/odontograma/lin-inf-molar.webp";
+import proxSupIncisivo from "../../assets/odontograma/prox-sup-incisivo.webp";
+import proxSupCanino from "../../assets/odontograma/prox-sup-canino.webp";
+import proxSupPremolar from "../../assets/odontograma/prox-sup-premolar.webp";
+import proxSupMolar from "../../assets/odontograma/prox-sup-molar.webp";
+import proxInfIncisivo from "../../assets/odontograma/prox-inf-incisivo.webp";
+import proxInfCanino from "../../assets/odontograma/prox-inf-canino.webp";
+import proxInfPremolar from "../../assets/odontograma/prox-inf-premolar.webp";
+import proxInfMolar from "../../assets/odontograma/prox-inf-molar.webp";
 
 // ─── Ilustraciones (vista vestibular y oclusal) ───────────────────────────────
 const IMG = {
@@ -41,6 +49,14 @@ const IMG_LINGUAL = {
   inf: { incisor: linInfIncisivo, canine: linInfCanino, premolar: linInfPremolar, molar: linInfMolar },
 };
 // Proporción ancho/alto de cada ilustración
+const IMG_PROX = {
+  sup: { incisivo: proxSupIncisivo, canino: proxSupCanino, premolar: proxSupPremolar, molar: proxSupMolar },
+  inf: { incisivo: proxInfIncisivo, canino: proxInfCanino, premolar: proxInfPremolar, molar: proxInfMolar },
+};
+const ASP_PROX = {
+  sup: { incisivo: 103 / 300, canino: 106 / 300, premolar: 130 / 300, molar: 162 / 300 },
+  inf: { incisivo: 87 / 300, canino: 97 / 300, premolar: 109 / 300, molar: 163 / 300 },
+};
 const ASP = {
   sup: { incisor: 118 / 300, canine: 101 / 300, premolar: 116 / 300, molar: 165 / 300 },
   inf: { incisor: 103 / 300, canine: 102 / 300, premolar: 111 / 300, molar: 163 / 300 },
@@ -219,7 +235,7 @@ function Hallazgos({ num, cx, y, h, t, cara = "vestibular" }) {
     const yb = sup ? cy1 - 4 : cy0 + 4;
     els.push(<line key="pte" x1={cx - w / 2 - 3} y1={yb} x2={cx + w / 2 + 3} y2={yb} stroke="#0e7490" strokeWidth={3.2} strokeLinecap="round" opacity={0.85} />);
   }
-  const v = cara === "lingual" ? t.p : t.v;
+  const v = cara === "lingual" ? t.p : cara === "mesial" ? t.m : cara === "distal" ? t.d : t.v;
   if (v === "caries") {
     const icd = Number(t.icdas?.v ?? 3);
     const r = Math.max(2.5, w * (0.07 + icd * 0.025));
@@ -401,82 +417,62 @@ function encia1(W, h, sup) {
   return `M0,${borde} L0,${pap} Q${W / 2},${2 * mid - pap} ${W},${pap} L${W},${borde} Z`;
 }
 
-function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl }) {
+function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl, ry, suave }) {
   const { num, w: W, x, z, ang } = d;
   const arco = sup ? "sup" : "inf";
   const tipo = toothType(num);
   const yTop = sup ? -h - 7 : 7;
   const s = Math.max(16, Math.min(W - 6, OCL * (h / BH)) * (tipo === "molar" ? 1 : tipo === "premolar" ? 0.88 : 0.8));
   const est = estadoDe(t);
-  const lingual = IMG_LINGUAL[arco]?.[tipo];
-  const iw = anchoImg(num, arco, h);
-  const cara = { position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" };
-  // Volumen: el diente tiene grosor (de vestibular a lingual) igual al tamaño de su cara oclusal.
-  // Se rellena con capas de su silueta, más oscuras hacia el centro, para que de lado se vea sólido.
-  const T = est === "ausente" ? 2 : s;
-  const nCapas = est === "ausente" ? 0 : Math.max(6, Math.round(T / 1.6));
-  const capas = [];
-  for (let k = 1; k < nCapas; k++) {
-    const f = k / nCapas;
-    capas.push({ z: -T * f, b: 0.98 - Math.sin(f * Math.PI) * 0.14 });
-  }
-  const cej = Math.round((sup ? 1 - CORONA.sup : CORONA.inf) * 100);
-  const tono = (hex, b) => {
-    const n = parseInt(hex.slice(1), 16);
-    const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * b));
-    return `rgb(${c[0]},${c[1]},${c[2]})`;
-  };
-  const corona = tieneCond(t, "corona") ? "#e9c46a" : "#f3ede2";
-  const raizC = "#e6d3a6";
-  const gradCapa = (b) => sup
-    ? `linear-gradient(180deg, ${tono(raizC, b)} 0%, ${tono(raizC, b)} ${cej - 2}%, ${tono(corona, b)} ${cej + 2}%, ${tono(corona, b)} 100%)`
-    : `linear-gradient(180deg, ${tono(corona, b)} 0%, ${tono(corona, b)} ${cej - 2}%, ${tono(raizC, b)} ${cej + 2}%, ${tono(raizC, b)} 100%)`;
-  const mascara = `url(${IMG[arco][tipo]})`;
-  const enciaClip = `path('${encia1(W, h, sup)}')`;
-  const flipFrente = ladoDerecho(num) ? undefined : `translate(${W},0) scale(-1,1)`;
+  const T = s; // grosor vestíbulo-lingual
+  // Ángulo con el que se ve el diente (0 = de frente). Según el ángulo se muestra el dibujo
+  // de frente, de lado o de atrás, siempre mirando hacia quien observa: así conserva su forma.
+  const a = ((((ang + ry) % 360) + 540) % 360) - 180;
+  const vista = Math.abs(a) <= 52 ? "frente" : Math.abs(a) >= 128 ? "atras" : "lado";
+  const src = vista === "frente" ? IMG[arco][tipo] : vista === "atras" ? (IMG_LINGUAL[arco]?.[tipo] || IMG[arco][tipo]) : (IMG_PROX[arco]?.[tipo] || IMG[arco][tipo]);
+  const iw = vista === "lado" ? h * (ASP_PROX[arco]?.[tipo] || ASP[arco][tipo]) * (esTemporal(num) ? 0.92 : 1) : anchoImg(num, arco, h);
+  const SW = Math.max(W, iw + 6);
+  const flip = vista === "lado" ? (a > 0) !== ladoDerecho(num) : !ladoDerecho(num);
+  const cara = vista === "frente" ? "vestibular" : vista === "atras" ? "lingual" : (a > 0 ? "mesial" : "distal");
+  const hundido = est === "incluido" ? h * 0.12 : est === "sin_erupcionar" ? h * 0.07 : 0;
+  const dy = sup ? -hundido : hundido;
+  const opac = est === "ausente" ? 0.13 : est === "incluido" ? 0.55 : est === "sin_erupcionar" ? 0.75 : 1;
+  const trans = suave ? "transform .55s cubic-bezier(.2,.7,.2,1)" : "none";
   return (
     <div className="odg3-diente" style={{ width: W, height: h, transform: `translate3d(${x - W / 2}px,${yTop}px,${z}px) rotateY(${ang}deg)` }}>
-      {/* Cara vestibular (frente) */}
-      <div style={cara}>
-        <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ overflow: "visible", display: "block" }}>
-          <Vestibular num={num} cx={W / 2} y={0} h={h} t={t} sel={sel} onSelect={onSelect} />
-          <path d={encia1(W, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} pointerEvents="none" />
-          <Hallazgos num={num} cx={W / 2} y={0} h={h} t={t} />
-        </svg>
-      </div>
-      {/* Capas interiores (grosor del diente) */}
-      {capas.map((c, i) => (
-        <div key={i} className="odg3-capa" style={{ transform: `translateZ(${c.z}px)` }} onClick={() => onSelect(num)}>
-          <div className="odg3-sil" style={{
-            left: (W - iw) / 2, width: iw, background: gradCapa(c.b), opacity: est === "incluido" ? 0.55 : 1,
-            WebkitMaskImage: mascara, maskImage: mascara, transform: flipFrente ? "scaleX(-1)" : undefined,
-          }} />
-          <div className="odg3-enc" style={{ clipPath: enciaClip, WebkitClipPath: enciaClip, background: tono("#e3849a", c.b) }} />
-        </div>
-      ))}
-      {/* Cara lingual / palatina (atrás) */}
-      <div style={{ ...cara, transform: `translateZ(${-T}px) rotateY(180deg)` }} onClick={() => onSelect(num)}>
-        <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} style={{ display: "block", cursor: "pointer" }}>
-          <g opacity={est === "ausente" ? 0.13 : 1} transform={ladoDerecho(num) ? `translate(${W},0) scale(-1,1)` : undefined}>
-            <image href={lingual || IMG[arco][tipo]} x={(W - iw) / 2} y={0} width={iw} height={h} preserveAspectRatio="none" />
-          </g>
-          <path d={encia1(W, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} pointerEvents="none" />
-          <Hallazgos num={num} cx={W / 2} y={0} h={h} t={t} cara="lingual" />
-        </svg>
-      </div>
-      {/* Vista oclusal, acostada sobre el borde de la corona */}
+      {/* Vista oclusal, acostada en el centro del diente */}
       {mostrarOcl && est !== "ausente" && (
         <div className="odg3-ocl" style={{
           width: s, height: s,
-          transform: `translate3d(${(W - s) / 2}px,${(sup ? h - 2 : 2) - s / 2}px,${-T / 2}px) rotateX(${sup ? -90 : 90}deg)`,
+          transform: `translate3d(${(W - s) / 2}px,${(sup ? h - 3 : 3) - s / 2}px,${-T / 2}px) rotateX(${sup ? -90 : 90}deg)`,
         }}>
           <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ display: "block", overflow: "visible" }}>
             <Oclusal num={num} x={0} y={0} s={s} t={t} uid={`${uid}-a3`} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
           </svg>
         </div>
       )}
-      <div className={`odg3-num ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }} onClick={() => onSelect(num)}>{num}</div>
-      <div className={`odg3-num atras ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }} onClick={() => onSelect(num)}>{num}</div>
+      {/* Encía continua siguiendo la arcada: cara externa e interna */}
+      {[0, -T].map((zz, i) => (
+        <svg key={i} className="odg3-encia" width={W + 2} height={h} viewBox={`0 0 ${W + 2} ${h}`}
+          style={{ left: -1, transform: `translateZ(${zz}px)${i ? " rotateY(180deg)" : ""}` }}>
+          <path d={encia1(W + 2, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} />
+        </svg>
+      ))}
+      {/* Dibujo del diente que siempre mira a la cámara */}
+      <div className="odg3-sprite" style={{ width: SW, height: h, left: (W - SW) / 2, transform: `translateZ(${-T / 2}px) rotateY(${-(ang + ry)}deg)`, transition: trans }}
+        onClick={() => onSelect(num)}>
+        <svg width={SW} height={h} viewBox={`0 0 ${SW} ${h}`} style={{ display: "block", overflow: "visible" }}>
+          <title>{`${num} · ${nombreDiente(num)}${resumenSuperficies(t) ? ` — ${resumenSuperficies(t)}` : ""}`}</title>
+          {sel && <rect x={(SW - iw) / 2 - 4} y={-4} width={iw + 8} height={h + 8} rx={10} fill={ACENTO} fillOpacity={0.18} stroke={ACENTO} strokeWidth={1.4} />}
+          <g transform={`translate(0,${dy})`} opacity={opac}>
+            <g transform={flip ? `translate(${SW},0) scale(-1,1)` : undefined}>
+              <image href={src} x={(SW - iw) / 2} y={0} width={iw} height={h} preserveAspectRatio="none" />
+            </g>
+          </g>
+          <Hallazgos num={num} cx={SW / 2} y={0} h={h} t={t} cara={cara} />
+        </svg>
+        <div className={`odg3-num ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }}>{num}</div>
+      </div>
     </div>
   );
 }
@@ -612,11 +608,11 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
         }}>
           {verSup && gS.dientes.map((d) => (
             <Diente3D key={d.num} d={d} sup h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
-              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} />
+              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} ry={rot.ry} suave={!arrastrando} />
           ))}
           {verInf && gI.dientes.map((d) => (
             <Diente3D key={d.num} d={d} sup={false} h={h} t={value?.[d.num]} sel={selected === d.num} uid={uid} tool={tool} readOnly={readOnly}
-              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} />
+              onSurface={surf} onSelect={elegir} mostrarOcl={mostrarOcl} ry={rot.ry} suave={!arrastrando} />
           ))}
         </div>
         <button type="button" className="odg3-full" onClick={togglePantalla} onPointerDown={(e) => e.stopPropagation()}
@@ -1050,14 +1046,12 @@ const CSS = `
 @media (max-width:760px){.odg3-vistas button span{display:none}}
 .odg3-escena{position:relative;overflow:hidden;border-radius:14px;perspective:1700px;perspective-origin:50% 45%;touch-action:none;user-select:none;
   background:radial-gradient(ellipse at 50% 38%,#1e3a6b 0%,#122a52 45%,#0b1a36 100%);border:1px solid #1e3a5f;box-shadow:inset 0 0 80px rgba(0,0,0,.35)}
-.odg3-capa{position:absolute;inset:0}
-.odg3-sil{position:absolute;top:0;bottom:0;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
-.odg3-enc{position:absolute;inset:0;pointer-events:none}
+.odg3-sprite{position:absolute;top:0;cursor:pointer}
+.odg3-encia{position:absolute;top:0;pointer-events:none;overflow:visible}
 .odg3-stage{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
 .odg3-diente{position:absolute;left:0;top:0;transform-style:preserve-3d}
 .odg3-ocl{position:absolute;left:0;top:0}
-.odg3-num{position:absolute;left:50%;transform:translateX(-50%);backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:10px;font-weight:700;color:#94a3b8;padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
-.odg3-num.atras{transform:translateX(-50%) rotateY(180deg)}
+.odg3-num{position:absolute;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;color:#94a3b8;padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
 .odg3-num.marca{color:#fff}
 .odg3-num.on{background:${ACENTO};color:#fff}
 .odg3-full{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:10px;border:1px solid ${LINEA};background:rgba(255,255,255,.9);color:${INK};font-size:16px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.12)}
