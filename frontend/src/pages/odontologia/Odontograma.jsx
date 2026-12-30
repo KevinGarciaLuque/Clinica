@@ -417,6 +417,8 @@ function encia1(W, h, sup) {
   return `M0,${borde} L0,${pap} Q${W / 2},${2 * mid - pap} ${W},${pap} L${W},${borde} Z`;
 }
 
+const CARA_SUP = { vestibular: "v", lingual: "p", mesial: "m", distal: "d" };
+
 function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect, mostrarOcl, ry, suave, fo = 0 }) {
   const { num, w: W, x, z, ang } = d;
   const arco = sup ? "sup" : "inf";
@@ -433,10 +435,13 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
   const iw = vista === "lado" ? h * (ASP_PROX[arco]?.[tipo] || ASP[arco][tipo]) * (esTemporal(num) ? 0.92 : 1) : anchoImg(num, arco, h);
   const SW = Math.max(W, iw + 6);
   const flip = vista === "lado" ? (a > 0) !== ladoDerecho(num) : !ladoDerecho(num);
-  const cara = vista === "frente" ? "vestibular" : vista === "atras" ? "lingual" : (a > 0 ? "mesial" : "distal");
+  const cara = vista === "frente" ? "vestibular" : vista === "atras" ? "lingual" : ((a > 0) === ladoDerecho(num) ? "distal" : "mesial");
   const hundido = est === "incluido" ? h * 0.12 : est === "sin_erupcionar" ? h * 0.07 : 0;
   const dy = sup ? -hundido : hundido;
   const opac = est === "ausente" ? 0.13 : est === "incluido" ? 0.55 : est === "sin_erupcionar" ? 0.75 : 1;
+  // La encía va un poco por delante del diente (si se cruzan, algunos navegadores pintan mal);
+  // por eso es algo más ancha, para que las piezas vecinas se sigan uniendo.
+  const GW = W * 1.06 + 3;
   const trans = suave ? "transform .55s cubic-bezier(.2,.7,.2,1)" : "none";
   return (
     <div className="odg3-diente" style={{ width: W, height: h, transform: `translate3d(${x - W / 2}px,${yTop}px,${z}px) rotateY(${ang}deg)` }}>
@@ -444,7 +449,7 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
       {mostrarOcl && est !== "ausente" && (
         <div className="odg3-ocl" style={{
           width: s, height: s,
-          transform: `translate3d(${(W - s) / 2}px,${(sup ? h - 3 : 3) - s / 2}px,${-T / 2}px) rotateX(${sup ? -90 : 90}deg)`,
+          transform: `translate3d(${(W - s) / 2}px,${(sup ? h + 5 : -5) - s / 2}px,${-T / 2}px) rotateX(${sup ? -90 : 90}deg)`,
         }}>
           <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ display: "block", overflow: "visible" }}>
             <Oclusal num={num} x={0} y={0} s={s} t={t} uid={`${uid}-a3`} tool={tool} readOnly={readOnly} onSurface={onSurface} onSelect={onSelect} />
@@ -452,16 +457,14 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
         </div>
       )}
       {/* Encía continua siguiendo la arcada: cara externa e interna */}
-      {[0, -T].map((zz, i) => (
-        <svg key={i} className="odg3-encia" width={W + 2} height={h} viewBox={`0 0 ${W + 2} ${h}`}
-          style={{ left: -1, opacity: 1 - fo * 0.85, transform: `translateZ(${zz}px)${i ? " rotateY(180deg)" : ""}` }}>
-          <path d={encia1(W + 2, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} />
-        </svg>
-      ))}
+      <svg className="odg3-encia" width={GW} height={h} viewBox={`0 0 ${GW} ${h}`}
+        style={{ left: (W - GW) / 2, opacity: 1 - fo * 0.85, transform: `translateZ(${T * 0.22}px)` }}>
+        <path d={encia1(GW, h, sup)} fill={`url(#${uid}-g3${sup ? "S" : "I"})`} />
+      </svg>
       {/* Dibujo del diente que siempre mira a la cámara */}
       <div className="odg3-sprite" style={{ width: SW, height: h, left: (W - SW) / 2, transform: `translateZ(${-T / 2}px) rotateY(${-(ang + ry)}deg)`, transition: trans,
         opacity: 1 - fo, pointerEvents: fo > 0.8 ? "none" : undefined }}
-        onClick={() => onSelect(num)}>
+        onClick={() => (tool && tool !== "ver" && !readOnly ? onSurface(num, CARA_SUP[cara]) : onSelect(num))}>
         <svg width={SW} height={h} viewBox={`0 0 ${SW} ${h}`} style={{ display: "block", overflow: "visible" }}>
           <title>{`${num} · ${nombreDiente(num)}${resumenSuperficies(t) ? ` — ${resumenSuperficies(t)}` : ""}`}</title>
           {sel && <rect x={(SW - iw) / 2 - 4} y={-4} width={iw + 8} height={h + 8} rx={10} fill={ACENTO} fillOpacity={0.18} stroke={ACENTO} strokeWidth={1.4} />}
@@ -472,7 +475,6 @@ function Diente3D({ d, sup, h, t, sel, uid, tool, readOnly, onSurface, onSelect,
           </g>
           <Hallazgos num={num} cx={SW / 2} y={0} h={h} t={t} cara={cara} />
         </svg>
-        <div className={`odg3-num ${sel ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`} style={sup ? { top: -18 } : { bottom: -18 }}>{num}</div>
       </div>
     </div>
   );
@@ -497,7 +499,8 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
   const fit = Math.min(1.35, (ancho - 30) / (anchoBase + 90), (alto - 30) / (h * 2 + 160));
   // Al agrandar se dibuja a tamaño real (nítido); al achicar se reduce todo junto (números y encía incluidos).
   const escalaTotal = fit * zoom;
-  const hz = Math.round(h * Math.max(1, escalaTotal) * 10) / 10;
+  // Tope de tamaño real: más grande, algunos navegadores sin aceleración dejan pedazos sin pintar.
+  const hz = Math.round(h * Math.min(1.7, Math.max(1, escalaTotal)) * 10) / 10;
   const escalaCss = escalaTotal / (hz / h);
   const gS = useMemo(() => geoArco(sup, "sup", hz, 0.86), [sup, hz]);
   const gI = useMemo(() => geoArco(inf, "inf", hz, 0.84), [inf, hz]);
@@ -569,6 +572,17 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
   const elegir = (num, keep) => { if (movido.current) return; onSelect(num, keep); };
   const surf = (num, sk) => { if (movido.current) return; onSurface(num, sk); };
 
+  // Proyección a la pantalla (misma cuenta que hace el navegador) para dibujar los números encima de todo.
+  const persp = 1700 * (hz / h);
+  const proyectar = (px, py, pz) => {
+    const ry = (rot.ry * Math.PI) / 180, rx = (rot.rx * Math.PI) / 180;
+    const z0 = pz - centroZ;
+    const x1 = px * Math.cos(ry) + z0 * Math.sin(ry), z1 = -px * Math.sin(ry) + z0 * Math.cos(ry);
+    const y2 = py * Math.cos(rx) - z1 * Math.sin(rx), z2 = py * Math.sin(rx) + z1 * Math.cos(rx);
+    const x3 = x1 * escalaCss, y3 = y2 * escalaCss;
+    const k = persp / Math.max(40, persp - z2);
+    return { x: x3 * k, y: y3 * k };
+  };
   const centroZ = (gS.fondo + gI.fondo) / 4;
   // Desde arriba se ven las caras oclusales; de frente no hacen falta
   const mostrarOcl = Math.abs(rot.rx) > 10;
@@ -581,10 +595,10 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
       <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
         <defs>
           <linearGradient id={`${uid}-g3S`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#f3a9b5" stopOpacity="0.85" /><stop offset="1" stopColor="#e07489" stopOpacity="0.98" />
+            <stop offset="0" stopColor="#f3a9b5" /><stop offset="1" stopColor="#e07489" />
           </linearGradient>
           <linearGradient id={`${uid}-g3I`} x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0" stopColor="#f3a9b5" stopOpacity="0.85" /><stop offset="1" stopColor="#e07489" stopOpacity="0.98" />
+            <stop offset="0" stopColor="#f3a9b5" /><stop offset="1" stopColor="#e07489" />
           </linearGradient>
         </defs>
       </svg>
@@ -610,7 +624,7 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
           <button type="button" title="Restablecer" onClick={() => { setRot({ rx: -24, ry: 0 }); setZoom(1); }}><i className="bi bi-arrow-counterclockwise" /></button>
         </div>
       </div>
-      <div ref={escena} className="odg3-escena" style={{ height: alto, cursor: arrastrando ? "grabbing" : "grab" }} onPointerDown={onDown}>
+      <div ref={escena} className="odg3-escena" style={{ height: alto, cursor: arrastrando ? "grabbing" : "grab", perspective: `${Math.round(persp)}px` }} onPointerDown={onDown}>
         <div className="odg3-stage" style={{
           transform: `scale(${escalaCss}) rotateX(${rot.rx}deg) rotateY(${rot.ry}deg) translateZ(${-centroZ}px)`,
           transition: arrastrando ? "none" : "transform .55s cubic-bezier(.2,.7,.2,1)",
@@ -628,6 +642,19 @@ function Arcada3D({ modo, value, selected, uid, tool, readOnly, onSurface, onSel
           title={full ? "Salir de pantalla completa (Esc)" : "Pantalla completa"} aria-label={full ? "Salir de pantalla completa" : "Pantalla completa"}>
           <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} />
         </button>
+        <div className="odg3-etqs">
+          {[[verSup, gS, true, fSup], [verInf, gI, false, fInf]].map(([ver, g, esSup, f]) => ver && f < 0.9 && g.dientes.map((d) => {
+            const yy = esSup ? -hz - 7 - 11 : hz + 7 + 11;
+            const q = proyectar(d.x, yy, d.z);
+            const t = value?.[d.num];
+            return (
+              <div key={d.num} className={`odg3-num ${selected === d.num ? "on" : ""} ${tieneHallazgos(t) ? "marca" : ""}`}
+                style={{ transform: `translate(${ancho / 2 + q.x}px,${alto / 2 + q.y}px) translate(-50%,-50%)`, opacity: 1 - f,
+                  fontSize: Math.max(7, Math.min(10, 10 * escalaTotal)), padding: escalaTotal < 0.8 ? "0 2px" : undefined, transition: arrastrando ? "none" : "transform .55s cubic-bezier(.2,.7,.2,1)" }}
+                onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(d.num)}>{d.num}</div>
+            );
+          }))}
+        </div>
         <div className="odg3-ayuda">Arrastre para girar · rueda o botones para acercar · toque un diente para ver su ficha</div>
       </div>
     </div>
@@ -1058,7 +1085,11 @@ const CSS = `
 .odg3-sprite{position:absolute;top:0;cursor:pointer}
 .odg3-encia{position:absolute;top:0;pointer-events:none;overflow:visible}
 .odg3-stage{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
-.odg3-diente{position:absolute;left:0;top:0;transform-style:preserve-3d}
+.odg3-diente{position:absolute;left:0;top:0;transform-style:preserve-3d;pointer-events:none}
+.odg3-diente>*{pointer-events:auto}
+.odg3-diente>.odg3-encia{pointer-events:none}
+.odg3-etqs{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.odg3-etqs .odg3-num{pointer-events:auto;top:0;left:0;white-space:nowrap}
 .odg3-ocl{position:absolute;left:0;top:0}
 .odg3-num{position:absolute;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;color:#94a3b8;padding:0 5px;border-radius:7px;cursor:pointer;line-height:14px}
 .odg3-num.marca{color:#fff}
