@@ -41,6 +41,7 @@ import TarjetaDiabetes from "../../components/TarjetaDiabetes";
 const ConsultaEndocrinologia = lazy(() => import("../endocrinologia/ConsultaEndocrinologia"));
 const ConsultaEducacion = lazy(() => import("../educacion/ConsultaEducacion"));
 const HojaAnaliticaNefrologia = lazy(() => import("../nefrologia/HojaAnaliticaNefrologia"));
+const ConsultaOdontologia = lazy(() => import("../odontologia/ConsultaOdontologia"));
 
 // ═══════════════════════════════════════════════════════════════════════════════
 /**
@@ -58,6 +59,7 @@ function tabsEspecialidad(modulos) {
     tiene(m => m.ruta?.startsWith("/estetica/")) && { id: "derma", icon: "bi-bandaid-fill", label: "Dermatología" },
     tiene(m => m.clave === "cardiologia_ecocardiograma") && { id: "cardio_eco", icon: "bi-heart-pulse-fill", label: "Ecocardiograma" },
     tiene(m => m.clave === "nutricion_consulta") && { id: "nutricion", icon: "bi-apple", label: "Nutrición" },
+    tiene(m => m.clave === "consulta_odontologica") && { id: "odontologia", icon: "bi-emoji-smile-fill", label: "Odontología" },
   ].filter(Boolean);
 }
 
@@ -1084,6 +1086,13 @@ export default function Consulta() {
               firmada={soloLectura}
               onAutoSave={async () => handleSave(false)}
             /></div>
+          )}
+
+          {/* ── Odontología: el módulo completo (odontograma, sesión, plan…), con el paciente de la consulta ── */}
+          {tab === "odontologia" && (paciente?.id || pacId) && (
+            <Suspense fallback={<div className="text-center text-muted py-4"><span className="spinner-border spinner-border-sm me-2" />Cargando…</div>}>
+              <ConsultaOdontologia embebido pacienteIdFijo={paciente?.id || pacId} citaIdFijo={citaId || null} />
+            </Suspense>
           )}
 
           {/* ── Diabetes y Educación: los módulos completos, con el paciente de la consulta ── */}

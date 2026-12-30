@@ -163,6 +163,7 @@ const initPlan = () => ({
 // Diseño adaptable: las columnas fijas se apilan en pantallas angostas.
 const CSS_CONSULTA = `
 .cod-page{padding:20px 24px;max-width:1480px;margin:0 auto}
+.cod-page.cod-emb{padding:14px 0 0;max-width:none}
 .cod-page select,.cod-page input,.cod-page textarea{min-width:0;max-width:100%}
 @media (max-width:1100px){.cod-lado-der{grid-template-columns:minmax(0,1fr) !important}}
 @media (max-width:900px){
@@ -178,12 +179,16 @@ const CSS_CONSULTA = `
 }
 `;
 
-export default function ConsultaOdontologia() {
+/**
+ * embebido / pacienteIdFijo / citaIdFijo: también se usa como pestaña «Odontología» dentro de la
+ * Consulta Médica (clínicas que tienen ambos módulos), con el paciente y la cita de esa consulta.
+ */
+export default function ConsultaOdontologia({ embebido = false, pacienteIdFijo = null, citaIdFijo = null } = {}) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [sp] = useSearchParams();
-  const pacienteId  = sp.get('paciente_id');
-  const citaId      = sp.get('cita_id');
+  const pacienteId  = pacienteIdFijo != null ? String(pacienteIdFijo) : sp.get('paciente_id');
+  const citaId      = citaIdFijo != null ? String(citaIdFijo) : sp.get('cita_id');
 
   const [tab, setTab]               = useState('odontograma');
   const [paciente, setPaciente]     = useState(null);
@@ -710,7 +715,7 @@ export default function ConsultaOdontologia() {
   }
 
   return (
-    <div className="cod-page">
+    <div className={`cod-page${embebido ? ' cod-emb' : ''}`}>
       <style>{CSS_CONSULTA}</style>
 
       {/* ── Mensaje toast ── */}
@@ -766,8 +771,8 @@ export default function ConsultaOdontologia() {
         />
       )}
 
-      {/* ── Header ── */}
-      <div style={{ ...CARD, padding: '16px 20px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+      {/* ── Header (dentro de la Consulta Médica ya se muestra el paciente arriba) ── */}
+      {!embebido && <div style={{ ...CARD, padding: '16px 20px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
           <div style={{
             width: 48, height: 48, borderRadius: 14, flexShrink: 0,
@@ -814,7 +819,7 @@ export default function ConsultaOdontologia() {
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* ── Alertas clínicas ── */}
       {!loading && pacienteId && (alertas.length > 0 || sinHistoria) && (

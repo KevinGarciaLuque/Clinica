@@ -733,4 +733,14 @@ module.exports = [
     importante: false,
     modulos: ["consulta_odontologica"],
   },
+  {
+    clave: "odontologia-en-consulta",
+    version: "1.85",
+    titulo: "Odontología dentro de la Consulta",
+    descripcion: "Si su clínica tiene Consulta médica y Odontología, al abrir una consulta verá la pestaña «Odontología» con el odontograma, la sesión, el plan de tratamiento, la receta, la historia y los estudios del paciente, junto al SOAP y las demás pestañas.",
+    icono: "bi-emoji-smile-fill",
+    audiencia: "MEDICOS",
+    importante: false,
+    modulos: ["consulta_odontologica"],
+  },
 ];
