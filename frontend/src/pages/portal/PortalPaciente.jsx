@@ -4,12 +4,32 @@
  * Con sesión: inicio (próxima cita, exámenes pendientes, última receta), citas (confirmar/cancelar), recetas, estudios, nutrición (si tiene plan),
  * estética (si tiene procedimientos, presupuestos o consentimientos) y datos personales.
  */
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import axios from "axios";
 import { Link } from "react-router-dom";
 import { portalApi, leerSesion, cerrarSesion, guardarSesion, fechaHora } from "./portalApi";
 import MiNutricion from "./MiNutricion";
 import PortalEstetica from "./PortalEstetica";
 import { mensajeError } from "../../utils/mensajeError";
+
+const AgendarModal = lazy(() => import("../AgendarModal"));
+const API_PUB = (import.meta.env.VITE_API_URL || "http://localhost:5000") + "/api/public";
+
+// Agendar sin salir de la aplicación: abre el calendario de la clínica aquí mismo
+function AgendarEnApp({ slug, onClose }) {
+  const [servicios, setServicios] = useState(null);
+  useEffect(() => {
+    axios.get(`${API_PUB}/clinica/${slug}/servicios`)
+      .then((r) => setServicios(r.data?.data || []))
+      .catch(() => setServicios([]));
+  }, [slug]);
+  if (!servicios) return null;
+  return (
+    <Suspense fallback={null}>
+      <AgendarModal slug={slug} color="#0E1F3C" servicios={servicios} onClose={onClose} />
+    </Suspense>
+  );
+}
 
 // Colores de Medic-KG (azul de marca y azul marino del sistema)
 const C = { verde: "#2D6BE8", marino: "#0E1F3C", oscuro: "#0f172a", gris: "#64748b", borde: "#e2e8f0" };
@@ -243,7 +263,7 @@ function Cita({ c }) {
   );
 }
 
-function Citas({ perfiles }) {
+function Citas({ perfiles, onAgendar }) {
   const [data, setData] = useState(null);
   const [verAnteriores, setVerAnteriores] = useState(false);
   useEffect(() => { portalApi.get("/citas").then((r) => setData(r.data.data)).catch(() => setData({ error: true })); }, []);
@@ -254,9 +274,9 @@ function Citas({ perfiles }) {
   return (
     <>
       {clinicas.map((p) => (
-        <Link key={p.clinica_slug} to={`/p/${p.clinica_slug}?agendar=1`} className="pp-btn mb-3 me-2">
+        <button key={p.clinica_slug} type="button" onClick={() => onAgendar(p.clinica_slug)} className="pp-btn mb-3 me-2">
           <i className="bi bi-calendar-plus" />Agendar en {clinicas.length > 1 ? p.clinica : "mi clínica"}
-        </Link>
+        </button>
       ))}
       <h6 className="fw-bold mt-1" style={{ color: C.oscuro }}>Próximas</h6>
       {data.proximas.length ? data.proximas.map((c) => <Cita key={c.id} c={c} />)
@@ -355,7 +375,7 @@ function diasHasta(txt) {
 // "- Hemograma\n- Glucosa" → ["Hemograma", "Glucosa"]
 const lineasExamen = (e) => String(e.descripcion || e.tipo || "").split(/\n+/).map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
 
-function Inicio({ yo, irA, onPinListo }) {
+function Inicio({ yo, irA, onPinListo, onAgendar }) {
   const [pinOk, setPinOk] = useState(false);
   const [citas, setCitas] = useState(null);
   const [estudios, setEstudios] = useState(null);
@@ -421,7 +441,7 @@ function Inicio({ yo, irA, onPinListo }) {
         <div className="pp-card d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <span style={{ color: C.gris, fontSize: 14 }}>No tienes citas próximas.</span>
           {slugs.length === 1
-            ? <Link className="pp-btn" to={`/p/${slugs[0]}?agendar=1`}><i className="bi bi-calendar-plus" />Agendar</Link>
+            ? <button type="button" className="pp-btn" onClick={() => onAgendar(slugs[0])}><i className="bi bi-calendar-plus" />Agendar</button>
             : <button className="pp-btn" onClick={() => irA("citas")}><i className="bi bi-calendar-plus" />Agendar</button>}
         </div>
       )}
@@ -523,6 +543,8 @@ const TABS = [
 function Panel({ onSalir }) {
   const [yo, setYo] = useState(null);
   const [tab, setTab] = useState("inicio");
+  const [agendarSlug, setAgendarSlug] = useState(null);
+  const [recarga, setRecarga] = useState(0); // al cerrar el calendario se vuelven a cargar las citas
   const [nutricion, setNutricion] = useState(null); // solo si tiene consultas de nutrición
 
   const cargarYo = useCallback(() => {
@@ -574,8 +596,9 @@ function Panel({ onSalir }) {
           ))}
         </div>
 
-        {tab === "inicio" && <Inicio yo={yo} irA={setTab} onPinListo={cargarYo} />}
-        {tab === "citas" && <Citas perfiles={yo.perfiles} />}
+        {tab === "inicio" && <Inicio key={`i${recarga}`} yo={yo} irA={setTab} onPinListo={cargarYo} onAgendar={setAgendarSlug} />}
+        {tab === "citas" && <Citas key={`c${recarga}`} perfiles={yo.perfiles} onAgendar={setAgendarSlug} />}
+        {agendarSlug && <AgendarEnApp slug={agendarSlug} onClose={() => { setAgendarSlug(null); setRecarga((n) => n + 1); }} />}
         {tab === "recetas" && <Recetas />}
         {tab === "estudios" && <Estudios />}
         {tab === "nutricion" && nutricion && <MiNutricion data={nutricion} onRecargar={cargarNutricion} />}
