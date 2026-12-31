@@ -11,7 +11,8 @@ import MiNutricion from "./MiNutricion";
 import PortalEstetica from "./PortalEstetica";
 import { mensajeError } from "../../utils/mensajeError";
 
-const C = { verde: "#10b981", oscuro: "#0f172a", gris: "#64748b", borde: "#e2e8f0" };
+// Colores de Medic-KG (azul de marca y azul marino del sistema)
+const C = { verde: "#2D6BE8", marino: "#0E1F3C", oscuro: "#0f172a", gris: "#64748b", borde: "#e2e8f0" };
 
 const ESTADOS = {
   PENDIENTE:            { label: "Por confirmar",        color: "#f59e0b" },
@@ -29,7 +30,7 @@ const ESTADOS = {
 };
 
 const CSS = `
-  .pp-wrap { min-height: 100vh; background: linear-gradient(180deg,#ecfdf5 0,#f8fafc 260px); }
+  .pp-wrap { min-height: 100vh; background: linear-gradient(180deg,#e8f0fe 0,#f8fafc 280px); }
   .pp-main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
   .pp-card { background: #fff; border: 1px solid ${C.borde}; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
   .pp-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 18px 0 14px; padding-bottom: 2px; }
@@ -42,8 +43,8 @@ const CSS = `
   .pp-btn:hover { color: #fff; filter: brightness(.95); }
   .pp-btn.sec { background: #fff; color: ${C.oscuro}; border: 1px solid ${C.borde}; }
   .pp-vacio { text-align: center; color: ${C.gris}; padding: 28px 12px; font-size: 14px; }
-  .pp-head { background: linear-gradient(135deg,#059669,#10b981 60%,#34d399); color: #fff; border-radius: 18px; padding: 18px;
-    box-shadow: 0 10px 30px -12px rgba(5,150,105,.55); }
+  .pp-head { background: linear-gradient(135deg,#0E1F3C,#16336b 55%,#2D6BE8); color: #fff; border-radius: 18px; padding: 18px;
+    box-shadow: 0 10px 30px -12px rgba(14,31,60,.55); }
   .pp-avatar { width: 46px; height: 46px; border-radius: 14px; background: rgba(255,255,255,.22); display: flex; align-items: center;
     justify-content: center; font-weight: 800; font-size: 18px; flex: 0 0 auto; overflow: hidden; }
   .pp-avatar img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
@@ -114,14 +115,13 @@ function Acceso({ onEntrar }) {
   const input = { borderRadius: 10, padding: "10px 12px" };
 
   return (
-    <div className="min-vh-100 d-flex align-items-center justify-content-center" style={{ background: "linear-gradient(135deg,#ecfdf5,#eff6ff)", padding: "2rem 1rem" }}>
+    <div className="min-vh-100 d-flex align-items-center justify-content-center" style={{ background: "radial-gradient(circle at 20% 10%,#2D6BE8 0,#16336b 35%,#0E1F3C 75%)", padding: "2rem 1rem" }}>
       <style>{CSS}</style>
       <div className="card border-0 shadow-sm rounded-4 p-4 p-md-5" style={{ maxWidth: 440, width: "100%" }}>
         <div className="text-center mb-3">
-          <div style={{ width: 56, height: 56, borderRadius: 16, background: "#d1fae5", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-            <i className="bi bi-person-heart" style={{ fontSize: 28, color: C.verde }} />
-          </div>
-          <h4 className="fw-bold mt-3 mb-1" style={{ color: C.oscuro }}>Portal del paciente</h4>
+          <img src="/logo.png" alt="Medic-KG" style={{ height: 56, width: 56, objectFit: "contain", borderRadius: 14 }} />
+          <div className="fw-bold mt-2" style={{ fontSize: 13, letterSpacing: ".04em", color: C.marino }}>Medic-<span style={{ color: C.verde }}>KG</span></div>
+          <h4 className="fw-bold mt-2 mb-1" style={{ color: C.oscuro }}>Portal del paciente</h4>
           <p className="text-muted mb-0" style={{ fontSize: "0.92rem" }}>Tus citas, recetas y exámenes en un solo lugar.</p>
         </div>
 
@@ -398,7 +398,7 @@ function Inicio({ yo, irA, onPinListo }) {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="fw-bold" style={{ color: C.oscuro, fontSize: 17 }}>
                   {fechaHora(prox.inicio).hora}
-                  <span className="pp-chip ms-2" style={{ background: "#ecfdf5", color: "#047857" }}>
+                  <span className="pp-chip ms-2" style={{ background: "#dbeafe", color: "#1d4ed8" }}>
                     {n <= 0 ? "Hoy" : n === 1 ? "Mañana" : `En ${n} días`}
                   </span>
                 </div>
@@ -576,6 +576,11 @@ function Panel({ onSalir }) {
         {tab === "nutricion" && nutricion && <MiNutricion data={nutricion} onRecargar={cargarNutricion} />}
         {tab === "estetica" && estetica && <PortalEstetica data={estetica} />}
         {tab === "datos" && <MisDatos yo={yo} onPinListo={cargarYo} />}
+
+        <div className="text-center mt-4" style={{ fontSize: 12, color: C.gris }}>
+          <img src="/logo.png" alt="" style={{ height: 18, width: 18, objectFit: "contain", verticalAlign: "-4px", marginRight: 6 }} />
+          Portal del paciente · <strong style={{ color: C.marino }}>Medic-<span style={{ color: C.verde }}>KG</span></strong>
+        </div>
       </div>
     </div>
   );
