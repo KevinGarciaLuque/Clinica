@@ -136,6 +136,7 @@ export default function Clinicas() {
   };
 
 
+  const [usoApp, setUsoApp] = useState({});
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
@@ -145,6 +146,10 @@ export default function Clinicas() {
       ]);
       setClinicas(rC.data.data);
       setTipos(rT.data.data);
+      // Cuántos pacientes de cada clínica ya usan la aplicación del paciente (no bloquea la pantalla)
+      api.get("/portal/uso-por-clinica")
+        .then((r) => setUsoApp(Object.fromEntries((r.data.data || []).map((u) => [u.clinica_id, u]))))
+        .catch(() => {});
     } catch (e) {
       setError(e.response?.data?.msg || e.message);
     } finally {
@@ -968,6 +973,13 @@ export default function Clinicas() {
                   {!c.email && !c.telefono && !c.ciudad && (
                     <span style={{ fontSize: 13, color: C.muted, fontStyle: "italic" }}>Sin datos de contacto</span>
                   )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }} title="Pacientes que ya entraron a su aplicación del paciente (activos: entraron en los últimos 30 días)">
+                    <i className="bi bi-phone" style={{ color: C.accent, fontSize: 13, width: 16 }} />
+                    <span style={{ fontSize: 13, color: C.muted }}>
+                      <strong style={{ color: C.text || "inherit" }}>{usoApp[c.id]?.pacientes || 0}</strong> pacientes con la aplicación
+                      {usoApp[c.id]?.activos_30d ? ` · ${usoApp[c.id].activos_30d} activos` : ""}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Footer de tarjeta */}

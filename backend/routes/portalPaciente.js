@@ -72,6 +72,15 @@ function asegurarTablasExtra() {
           creado_en       DATETIME DEFAULT CURRENT_TIMESTAMP,
           actualizado_en  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+      // Pacientes que ya entraron a su aplicación (para el conteo del superadministrador)
+      pool.query(`
+        CREATE TABLE IF NOT EXISTS portal_uso (
+          paciente_id    INT NOT NULL PRIMARY KEY,
+          clinica_id     INT NOT NULL,
+          primer_acceso  DATETIME DEFAULT CURRENT_TIMESTAMP,
+          ultimo_acceso  DATETIME DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_portal_uso_clinica (clinica_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
       // Citas que el paciente agendó desde su aplicación: al aprobarlas quedan confirmadas
       // y el paciente ve el aviso en su aplicación hasta que lo cierra.
       pool.query(`
@@ -131,6 +140,29 @@ const PIN_MAX_INTENTOS = 5;
 const PIN_BLOQUEO_MIN = 15;
 const INVITACION_DIAS = 7;
 
+// Índice para buscar rápido por identidad y por correo: columnas calculadas (no se escriben
+// nunca a mano; la base de datos las mantiene sola) con su índice. Aditivo: si no se puede
+// crear, se sigue buscando como antes.
+let indicePortal = { dni: false, email: false };
+async function asegurarIndicePortal() {
+  const cols = [
+    ["dni_norm", "VARCHAR(30) AS (REPLACE(REPLACE(UPPER(dni), '-', ''), ' ', '')) VIRTUAL", "idx_pacientes_dni_norm", "dni"],
+    ["email_norm", "VARCHAR(120) AS (LOWER(TRIM(email))) VIRTUAL", "idx_pacientes_email_norm", "email"],
+  ];
+  for (const [col, def, idx, k] of cols) {
+    try {
+      const [c] = await pool.query("SHOW COLUMNS FROM pacientes LIKE ?", [col]);
+      if (!c.length) await pool.query(`ALTER TABLE pacientes ADD COLUMN ${col} ${def}`);
+      const [i] = await pool.query("SHOW INDEX FROM pacientes WHERE Key_name = ?", [idx]);
+      if (!i.length) await pool.query(`ALTER TABLE pacientes ADD INDEX ${idx} (${col})`);
+      indicePortal[k] = true;
+    } catch (e) {
+      console.error(`[portal] índice ${col}:`, e.message);
+    }
+  }
+  return indicePortal;
+}
+
 async function pacientesDonde(condicion, valor) {
   const [rows] = await pool.query(
     `SELECT p.id, p.clinica_id, p.nombres, p.apellidos, p.dni, p.fecha_nacimiento, p.telefono, p.email,
@@ -144,8 +176,23 @@ async function pacientesDonde(condicion, valor) {
   );
   return rows;
 }
-const pacientesDeEmail = (email) => pacientesDonde("LOWER(p.email) = ?", email);
-const pacientesDeDni = (dni) => pacientesDonde(`${DNI_SQL} = ?`, dni);
+const pacientesDeEmail = (email) => pacientesDonde(indicePortal.email ? "p.email_norm = ?" : "LOWER(p.email) = ?", email);
+const pacientesDeDni = (dni) => pacientesDonde(indicePortal.dni ? "p.dni_norm = ?" : `${DNI_SQL} = ?`, dni);
+
+// Registra que estos pacientes entraron a su aplicación (no detiene la entrada si falla)
+async function registrarUso(pacientes) {
+  try {
+    if (!pacientes?.length) return;
+    await asegurarTablasExtra();
+    await pool.query(
+      `INSERT INTO portal_uso (paciente_id, clinica_id) VALUES ?
+       ON DUPLICATE KEY UPDATE ultimo_acceso = NOW()`,
+      [pacientes.map((p) => [p.id, p.clinica_id])]
+    );
+  } catch (e) {
+    console.error("[portal] registrarUso:", e.message);
+  }
+}
 const pacientesDeId = (id) => pacientesDonde("p.id = ?", id);
 
 // La sesión puede venir de un correo, de un DNI (con PIN) o de una invitación a un paciente sin DNI
@@ -238,6 +285,7 @@ router.post("/entrar", limiterEntrar, async (req, res) => {
       const dni = normalizarDni(pac.dni);
       const datos = dni.length >= 5 ? { dni } : { pid: pac.id };
       const sesion = jwt.sign({ ...datos, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
+      registrarUso(await pacientesDeSesion(datos));
       return res.json({ ok: true, token: sesion });
     }
     // Se marca usado en la misma sentencia: dos clics simultáneos no generan dos sesiones
@@ -250,6 +298,7 @@ router.post("/entrar", limiterEntrar, async (req, res) => {
     }
     const [[acceso]] = await pool.query("SELECT email FROM portal_accesos WHERE token_hash = ?", [sha256(token)]);
     const sesion = jwt.sign({ email: acceso.email, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
+    registrarUso(await pacientesDeEmail(acceso.email));
     res.json({ ok: true, token: sesion });
   } catch (e) {
     console.error("[portal] entrar:", e.message);
@@ -360,6 +409,7 @@ router.post("/entrar-dni", limiterEntrar, async (req, res) => {
     const pacientes = await pacientesDeDni(dni);
     if (!pacientes.length) return res.status(401).json(malo);
     await pool.query("UPDATE portal_pines SET intentos = 0, bloqueado_hasta = NULL WHERE dni = ?", [dni]);
+    registrarUso(pacientes);
     const sesion = jwt.sign({ dni, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
     res.json({ ok: true, token: sesion });
   } catch (e) {
@@ -465,6 +515,23 @@ router.post("/avisos/:citaId(\\d+)/visto", limiterPortal, sesionPortal, async (r
   } catch (e) {
     console.error("[portal] aviso visto:", e.message);
     res.status(500).json({ ok: false });
+  }
+});
+
+// ── GET /api/portal/uso-por-clinica  (solo superadministrador) ───────────────
+// Cuántos pacientes de cada clínica ya entraron a su aplicación.
+router.get("/uso-por-clinica", require("../middlewares/auth")("SUPER_ADMIN"), async (_req, res) => {
+  try {
+    await asegurarTablasExtra();
+    const [rows] = await pool.query(
+      `SELECT clinica_id, COUNT(*) AS pacientes,
+              SUM(ultimo_acceso > NOW() - INTERVAL 30 DAY) AS activos_30d
+       FROM portal_uso GROUP BY clinica_id`
+    );
+    res.json({ ok: true, data: rows.map((r) => ({ clinica_id: r.clinica_id, pacientes: Number(r.pacientes), activos_30d: Number(r.activos_30d || 0) })) });
+  } catch (e) {
+    console.error("[portal] uso-por-clinica:", e.message);
+    res.status(500).json({ ok: false, msg: "No se pudo cargar el conteo." });
   }
 });
 
@@ -770,6 +837,32 @@ router.post("/estetica/consentimiento/:id(\\d+)/firmar", limiterPortal, sesionPo
 module.exports = router;
 module.exports.asegurarTabla = asegurarTabla;
 module.exports.asegurarTablasExtra = asegurarTablasExtra;
+
+// Auto-migrate: índice + carga única del conteo con quienes ya habían entrado antes
+module.exports.prepararPortal = async () => {
+  await asegurarIndicePortal();
+  await asegurarTablasExtra();
+  await pool.query("CREATE TABLE IF NOT EXISTS migraciones_unicas (clave VARCHAR(100) PRIMARY KEY, aplicada_en DATETIME DEFAULT CURRENT_TIMESTAMP)");
+  const [m] = await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES ('portal_uso_inicial_v1')");
+  if (!m.affectedRows) return;
+  await pool.query(
+    `INSERT IGNORE INTO portal_uso (paciente_id, clinica_id, primer_acceso, ultimo_acceso)
+     SELECT p.id, p.clinica_id, MIN(i.usado_en), MAX(i.usado_en)
+     FROM portal_invitaciones i JOIN pacientes p ON p.id = i.paciente_id
+     WHERE i.usado_en IS NOT NULL GROUP BY p.id, p.clinica_id`
+  );
+  await pool.query(
+    `INSERT IGNORE INTO portal_uso (paciente_id, clinica_id, primer_acceso, ultimo_acceso)
+     SELECT p.id, p.clinica_id, pp.creado_en, pp.actualizado_en
+     FROM portal_pines pp JOIN pacientes p ON ${indicePortal.dni ? "p.dni_norm" : DNI_SQL} = pp.dni`
+  );
+  await pool.query(
+    `INSERT IGNORE INTO portal_uso (paciente_id, clinica_id, primer_acceso, ultimo_acceso)
+     SELECT p.id, p.clinica_id, MIN(a.usado_en), MAX(a.usado_en)
+     FROM portal_accesos a JOIN pacientes p ON ${indicePortal.email ? "p.email_norm" : "LOWER(p.email)"} = a.email
+     WHERE a.usado_en IS NOT NULL GROUP BY p.id, p.clinica_id`
+  );
+};
 
 // Para otras rutas públicas (agendar): devuelve los expedientes del paciente con sesión
 // del portal, o [] si no hay sesión válida. Nunca lanza error.

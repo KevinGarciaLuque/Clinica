@@ -476,6 +476,12 @@ const pool = require("./db");
     console.log("✅ [auto-migrate] portal_accesos OK");
     await require("./routes/portalPaciente").asegurarTablasExtra();
     console.log("✅ [auto-migrate] portal_invitaciones / portal_pines OK");
+    try {
+      await require("./routes/portalPaciente").prepararPortal();
+      console.log("✅ [auto-migrate] índice y conteo de la aplicación del paciente OK");
+    } catch (e) {
+      console.error("❌ [auto-migrate] aplicación del paciente (se sigue sin índice):", e.message);
+    }
     await require("./utils/listaEspera").asegurarTablas();
     console.log("✅ [auto-migrate] lista_espera OK");
     await require("./routes/perfilPublico").asegurarTablas();
