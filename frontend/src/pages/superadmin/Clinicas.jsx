@@ -973,11 +973,16 @@ export default function Clinicas() {
                   {!c.email && !c.telefono && !c.ciudad && (
                     <span style={{ fontSize: 13, color: C.muted, fontStyle: "italic" }}>Sin datos de contacto</span>
                   )}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }} title="Pacientes que ya entraron a su aplicación del paciente (activos: entraron en los últimos 30 días)">
-                    <i className="bi bi-phone" style={{ color: C.accent, fontSize: 13, width: 16 }} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }} title="Aplicación del paciente (plan Profesional). Se activa o apaga en Permisos por módulos (botón de controles). Activos: entraron en los últimos 30 días.">
+                    <i className="bi bi-phone" style={{ color: usoApp[c.id]?.activa ? C.accent : C.muted, fontSize: 13, width: 16 }} />
                     <span style={{ fontSize: 13, color: C.muted }}>
                       <strong style={{ color: C.text || "inherit" }}>{usoApp[c.id]?.pacientes || 0}</strong> pacientes con la aplicación
                       {usoApp[c.id]?.activos_30d ? ` · ${usoApp[c.id].activos_30d} activos` : ""}
+                      <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, padding: "1px 7px", borderRadius: 999,
+                        background: usoApp[c.id]?.activa ? "rgba(16,185,129,.15)" : "rgba(148,163,184,.15)",
+                        color: usoApp[c.id]?.activa ? C.success : C.muted }}>
+                        {usoApp[c.id]?.activa ? "Activa" : "Apagada"}
+                      </span>
                     </span>
                   </div>
                 </div>

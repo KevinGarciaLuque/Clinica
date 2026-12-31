@@ -1116,6 +1116,29 @@ const pool = require("./db");
       console.warn("⚠️  [auto-migrate] módulo recordatorios WhatsApp:", e.message);
     }
 
+    // Aplicación del paciente: módulo del plan Profesional (se cobra aparte, ver utils/modulosPago.js).
+    // Queda apagado hasta que el SUPER_ADMIN lo active en Permisos. Corrección única: se deja
+    // encendido en las clínicas cuyos pacientes ya la estaban usando, para no quitársela.
+    try {
+      await pool.query(
+        `INSERT IGNORE INTO modulos_sistema (clave, nombre, icono, ruta, disponible, orden, descripcion, para_normal, para_pediatrica)
+         VALUES ('app_paciente', 'Aplicación del paciente (Profesional)', 'bi-phone', '/pacientes', 1, 49, 'El paciente ve sus citas, recetas y exámenes, y agenda desde su teléfono. Botón «Aplicación» en el perfil del paciente', 1, 1)`
+      );
+      await pool.query("CREATE TABLE IF NOT EXISTS migraciones_unicas (clave VARCHAR(100) PRIMARY KEY, aplicada_en DATETIME DEFAULT CURRENT_TIMESTAMP)");
+      const [m] = await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES ('app_paciente_clinicas_en_uso_v1')");
+      if (m.affectedRows) {
+        await require("./routes/portalPaciente").asegurarTablasExtra();
+        await pool.query(
+          `INSERT IGNORE INTO clinica_modulos (clinica_id, modulo_id, habilitado, extra)
+           SELECT DISTINCT u.clinica_id, ms.id, 1, 1
+           FROM portal_uso u JOIN modulos_sistema ms ON ms.clave = 'app_paciente'`
+        );
+      }
+      console.log("✅ [auto-migrate] módulo aplicación del paciente OK");
+    } catch (e) {
+      console.warn("⚠️  [auto-migrate] módulo aplicación del paciente:", e.message);
+    }
+
     // Cuidados paliativos: tipo de clínica nuevo + pestaña "Escalas" dentro de la consulta
     // (ESAS, PPS, EVA, Zarit, etc. con puntaje y mapa de calor). Solo se activa en clínicas de
     // tipo paliativos; el SUPER_ADMIN puede activarlo en otras.

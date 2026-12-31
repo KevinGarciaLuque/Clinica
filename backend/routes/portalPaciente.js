@@ -163,6 +163,11 @@ async function asegurarIndicePortal() {
   return indicePortal;
 }
 
+// La aplicación del paciente es un módulo del plan Profesional: solo cuentan las clínicas
+// donde el SUPER_ADMIN lo encendió (clinica_modulos.habilitado = 1).
+const SQL_APP_ACTIVA = `SELECT 1 FROM clinica_modulos cm JOIN modulos_sistema ms ON ms.id = cm.modulo_id
+   WHERE cm.clinica_id = p.clinica_id AND ms.clave = 'app_paciente' AND ms.disponible = 1 AND cm.habilitado = 1`;
+
 async function pacientesDonde(condicion, valor) {
   const [rows] = await pool.query(
     `SELECT p.id, p.clinica_id, p.nombres, p.apellidos, p.dni, p.fecha_nacimiento, p.telefono, p.email,
@@ -171,6 +176,7 @@ async function pacientesDonde(condicion, valor) {
      FROM pacientes p
      JOIN clinicas c ON c.id = p.clinica_id
      WHERE ${condicion} AND p.activo = 1 AND c.activo = 1
+       AND EXISTS (${SQL_APP_ACTIVA})
      ORDER BY c.nombre`,
     [valor]
   );
@@ -281,7 +287,7 @@ router.post("/entrar", limiterEntrar, async (req, res) => {
     if (inv.affectedRows) {
       const [[i]] = await pool.query("SELECT paciente_id FROM portal_invitaciones WHERE token_hash = ?", [sha256(token)]);
       const [pac] = await pacientesDeId(i.paciente_id);
-      if (!pac) return res.status(400).json({ ok: false, msg: "Este enlace ya no está activo. Pide uno nuevo a tu clínica." });
+      if (!pac) return res.status(400).json({ ok: false, msg: "La aplicación no está disponible por ahora para tu clínica, o este enlace ya no está activo." });
       const dni = normalizarDni(pac.dni);
       const datos = dni.length >= 5 ? { dni } : { pid: pac.id };
       const sesion = jwt.sign({ ...datos, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
@@ -407,7 +413,9 @@ router.post("/entrar-dni", limiterEntrar, async (req, res) => {
       return res.status(401).json(malo);
     }
     const pacientes = await pacientesDeDni(dni);
-    if (!pacientes.length) return res.status(401).json(malo);
+    if (!pacientes.length) {
+      return res.status(403).json({ ok: false, msg: "La aplicación no está disponible por ahora para tu clínica. Consulta con tu clínica." });
+    }
     await pool.query("UPDATE portal_pines SET intentos = 0, bloqueado_hasta = NULL WHERE dni = ?", [dni]);
     registrarUso(pacientes);
     const sesion = jwt.sign({ dni, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
@@ -456,6 +464,14 @@ router.post("/invitar/:pacienteId(\\d+)", require("../middlewares/auth")(), asyn
       [pacienteId, clinicaId]
     );
     if (!pac) return res.status(404).json({ ok: false, msg: "Paciente no encontrado." });
+    const [[app]] = await pool.query(
+      `SELECT 1 AS ok FROM clinica_modulos cm JOIN modulos_sistema ms ON ms.id = cm.modulo_id
+       WHERE cm.clinica_id = ? AND ms.clave = 'app_paciente' AND ms.disponible = 1 AND cm.habilitado = 1`,
+      [clinicaId]
+    );
+    if (!app) {
+      return res.status(403).json({ ok: false, modulo_bloqueado: true, msg: "La aplicación del paciente es parte del plan Profesional. Pida que la activen para su clínica." });
+    }
     const { negarSiNoPuede } = require("../utils/accesoPacientes");
     if (await negarSiNoPuede(req, res, pacienteId)) return;
     await asegurarTablasExtra();
@@ -524,11 +540,16 @@ router.get("/uso-por-clinica", require("../middlewares/auth")("SUPER_ADMIN"), as
   try {
     await asegurarTablasExtra();
     const [rows] = await pool.query(
-      `SELECT clinica_id, COUNT(*) AS pacientes,
-              SUM(ultimo_acceso > NOW() - INTERVAL 30 DAY) AS activos_30d
-       FROM portal_uso GROUP BY clinica_id`
+      `SELECT c.id AS clinica_id, COUNT(u.paciente_id) AS pacientes,
+              SUM(u.ultimo_acceso > NOW() - INTERVAL 30 DAY) AS activos_30d,
+              MAX(IFNULL(cm.habilitado, 0)) AS activa
+       FROM clinicas c
+       LEFT JOIN portal_uso u ON u.clinica_id = c.id
+       LEFT JOIN modulos_sistema ms ON ms.clave = 'app_paciente'
+       LEFT JOIN clinica_modulos cm ON cm.clinica_id = c.id AND cm.modulo_id = ms.id
+       GROUP BY c.id`
     );
-    res.json({ ok: true, data: rows.map((r) => ({ clinica_id: r.clinica_id, pacientes: Number(r.pacientes), activos_30d: Number(r.activos_30d || 0) })) });
+    res.json({ ok: true, data: rows.map((r) => ({ clinica_id: r.clinica_id, pacientes: Number(r.pacientes), activos_30d: Number(r.activos_30d || 0), activa: Number(r.activa) === 1 })) });
   } catch (e) {
     console.error("[portal] uso-por-clinica:", e.message);
     res.status(500).json({ ok: false, msg: "No se pudo cargar el conteo." });

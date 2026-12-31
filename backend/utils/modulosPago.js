@@ -7,7 +7,7 @@
  */
 const pool = require("../db");
 
-const MODULOS_PAGO = ["whatsapp_recordatorios"];
+const MODULOS_PAGO = ["whatsapp_recordatorios", "app_paciente"];
 
 /** Módulos de pago con su estado para una clínica y (opcional) un usuario */
 async function modulosPago(clinicaId, usuarioId = null) {
