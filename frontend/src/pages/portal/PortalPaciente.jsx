@@ -380,7 +380,9 @@ function Inicio({ yo, irA, onPinListo, onAgendar }) {
   const [citas, setCitas] = useState(null);
   const [estudios, setEstudios] = useState(null);
   const [recetas, setRecetas] = useState(null);
+  const [avisos, setAvisos] = useState([]);
   useEffect(() => {
+    portalApi.get("/avisos").then((r) => setAvisos(r.data.data || [])).catch(() => {});
     portalApi.get("/citas").then((r) => setCitas(r.data.data)).catch(() => setCitas({ proximas: [], anteriores: [] }));
     portalApi.get("/estudios").then((r) => setEstudios(r.data.data)).catch(() => setEstudios([]));
     portalApi.get("/recetas").then((r) => setRecetas(r.data.data)).catch(() => setRecetas([]));
@@ -394,8 +396,30 @@ function Inicio({ yo, irA, onPinListo, onAgendar }) {
   const perfilSinPin = yo.perfiles.find((p) => p.tiene_dni && !p.tiene_pin);
   const slugs = [...new Set(yo.perfiles.map((p) => p.clinica_slug).filter(Boolean))];
 
+  const cerrarAviso = (id) => {
+    setAvisos((a) => a.filter((x) => x.cita_id !== id));
+    portalApi.post(`/avisos/${id}/visto`).catch(() => {});
+  };
+
   return (
     <>
+      {avisos.map((a) => {
+        const ok = a.estado !== "CANCELADA";
+        const { fecha, hora } = fechaHora(a.inicio);
+        return (
+          <div key={a.cita_id} className="pp-aviso d-flex gap-2 align-items-start"
+            style={ok ? { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" } : { background: "#fef2f2", borderColor: "#fecaca", color: "#991b1b" }}>
+            <i className={`bi ${ok ? "bi-check-circle-fill" : "bi-x-circle-fill"}`} style={{ fontSize: 22, lineHeight: 1 }} />
+            <div style={{ flex: 1, minWidth: 0, fontSize: 14 }}>
+              <div className="fw-bold">{ok ? "¡Tu cita fue confirmada!" : "Tu cita no pudo agendarse"}</div>
+              <div>{fecha} · {hora} · {a.medico}</div>
+              {!ok && <div style={{ fontSize: 13 }}>La clínica no pudo atenderte en ese horario. Puedes elegir otro.</div>}
+            </div>
+            <button type="button" className="btn-close" aria-label="Cerrar aviso" onClick={() => cerrarAviso(a.cita_id)} />
+          </div>
+        );
+      })}
+
       {perfilSinPin && (
         <div className="pp-aviso azul">
           <div className="fw-bold mb-1" style={{ color: "#1e3a8a" }}><i className="bi bi-shield-lock me-1" />Crea tu PIN para volver más fácil</div>

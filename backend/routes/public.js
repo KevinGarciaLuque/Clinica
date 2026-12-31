@@ -408,6 +408,7 @@ router.post("/clinica/:slug/agendar", agendarLimiter, async (req, res) => {
        "CONSULTA", motivo?.trim() || null, "PORTAL", servicio_id || null, "PENDIENTE_APROBACION"]
     );
     await require("../utils/sucursales").asignarSucursalPorHorario(citaRes.insertId, clinicaId, medicoIdInt, inicio);
+    if (pacientePortal) await require("./portalPaciente").marcarCitaApp(citaRes.insertId, pacienteId);
 
     await notificarSolicitudCita({
       clinicaId,

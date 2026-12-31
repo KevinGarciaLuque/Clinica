@@ -325,6 +325,45 @@ router.put("/notificaciones-portal/:id/leer", auth(), async (req, res) => {
 });
 
 // ── Aprobar solicitud de cita del portal ─────────────────────────────────────
+// Correo al paciente cuando la clínica confirma una cita pedida desde su aplicación
+async function avisarCitaConfirmadaApp(citaId) {
+  const [[c]] = await pool.query(
+    `SELECT p.nombres, p.email, DATE_FORMAT(ci.inicio, '%Y-%m-%d %H:%i') AS inicio,
+            CONCAT(u.nombres, ' ', u.apellidos) AS medico, cl.nombre AS clinica
+     FROM citas ci
+     JOIN pacientes p ON p.id = ci.paciente_id
+     JOIN usuarios u  ON u.id = ci.medico_id
+     JOIN clinicas cl ON cl.id = ci.clinica_id
+     WHERE ci.id = ?`,
+    [citaId]
+  );
+  if (!c?.email) return;
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x]));
+  const [f, h] = c.inicio.split(" ");
+  const [y, m, d] = f.split("-").map(Number);
+  const [hh, mm] = h.split(":").map(Number);
+  const fecha = new Date(y, m - 1, d).toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long" });
+  const hora = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${hh < 12 ? "a. m." : "p. m."}`;
+  const { urlPublica } = require("../utils/urlPublica");
+  const { enviarEmail } = require("../utils/mailer");
+  await enviarEmail({
+    to: c.email,
+    subject: `Tu cita fue confirmada — ${c.clinica}`,
+    html: `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f1f5f9;padding:24px">
+      <div style="background:#fff;border-radius:12px;max-width:520px;margin:auto;padding:30px">
+        <h2 style="color:#0E1F3C;margin:0 0 8px">¡Tu cita está confirmada! ✅</h2>
+        <p style="color:#475569">Hola ${esc(String(c.nombres || "").split(" ")[0])}, ${esc(c.clinica)} confirmó la cita que pediste desde tu aplicación:</p>
+        <p style="color:#0f172a;font-size:16px;margin:18px 0"><strong>${esc(fecha)} · ${esc(hora)}</strong><br>${esc(c.medico)}</p>
+        <p style="text-align:center;margin:24px 0">
+          <a href="${urlPublica()}/portal" style="background:#2D6BE8;color:#fff;text-decoration:none;padding:12px 26px;border-radius:8px;font-weight:600">Abrir mi aplicación</a>
+        </p>
+        <p style="color:#94a3b8;font-size:13px">Te recomendamos llegar 10 minutos antes.</p>
+      </div>
+    </div>`,
+  });
+}
+
 router.put("/notificaciones-portal/:id/aprobar-cita", auth(), async (req, res) => {
   try {
     const notifId = req.params.id;
@@ -341,16 +380,19 @@ router.put("/notificaciones-portal/:id/aprobar-cita", auth(), async (req, res) =
     );
     if (!cita) return res.status(409).json({ ok: false, msg: "La cita ya fue procesada o no existe" });
 
+    // Si el paciente la pidió desde su aplicación (ya identificado), queda confirmada de una vez
+    const desdeApp = await require("./portalPaciente").esCitaApp(notif.cita_id);
     await pool.query(
-      `UPDATE citas SET estado = 'PENDIENTE' WHERE id = ?`,
-      [notif.cita_id]
+      `UPDATE citas SET estado = ? WHERE id = ?`,
+      [desdeApp ? "CONFIRMADA" : "PENDIENTE", notif.cita_id]
     );
+    if (desdeApp) avisarCitaConfirmadaApp(notif.cita_id).catch((e) => console.error("[aprobar-cita] correo:", e.message));
     await pool.query(
       `UPDATE notificaciones_usuario SET leida = 1, leido_en = NOW() WHERE cita_id = ? AND clinica_id = ?`,
       [notif.cita_id, req.user.clinica_id]
     );
 
-    res.json({ ok: true, msg: "Cita aprobada" });
+    res.json({ ok: true, msg: desdeApp ? "Cita confirmada. El paciente verá el aviso en su aplicación." : "Cita aprobada" });
   } catch (e) {
     res.status(500).json({ ok: false, msg: e.message });
   }

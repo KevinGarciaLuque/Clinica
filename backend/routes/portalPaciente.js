@@ -72,6 +72,16 @@ function asegurarTablasExtra() {
           creado_en       DATETIME DEFAULT CURRENT_TIMESTAMP,
           actualizado_en  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+      // Citas que el paciente agendó desde su aplicación: al aprobarlas quedan confirmadas
+      // y el paciente ve el aviso en su aplicación hasta que lo cierra.
+      pool.query(`
+        CREATE TABLE IF NOT EXISTS portal_citas_app (
+          cita_id     INT NOT NULL PRIMARY KEY,
+          paciente_id INT NOT NULL,
+          creado_en   DATETIME DEFAULT CURRENT_TIMESTAMP,
+          visto_en    DATETIME NULL,
+          INDEX idx_portal_citas_app_pac (paciente_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     ]).catch((e) => { tablasExtra = null; throw e; });
   }
   return tablasExtra;
@@ -420,6 +430,44 @@ router.post("/invitar/:pacienteId(\\d+)", require("../middlewares/auth")(), asyn
   }
 });
 
+// ── GET /api/portal/avisos  → respuestas de la clínica a citas pedidas desde la app ──
+router.get("/avisos", limiterPortal, sesionPortal, async (req, res) => {
+  try {
+    await asegurarTablasExtra();
+    const [rows] = await pool.query(
+      `SELECT a.cita_id, c.estado, DATE_FORMAT(c.inicio, '%Y-%m-%d %H:%i:%s') AS inicio,
+              CONCAT(u.nombres, ' ', u.apellidos) AS medico, cl.nombre AS clinica
+       FROM portal_citas_app a
+       JOIN citas c     ON c.id = a.cita_id
+       JOIN usuarios u  ON u.id = c.medico_id
+       JOIN clinicas cl ON cl.id = c.clinica_id
+       WHERE a.paciente_id IN (?) AND a.visto_en IS NULL
+         AND c.estado <> 'PENDIENTE_APROBACION'
+         AND a.creado_en > NOW() - INTERVAL 60 DAY
+       ORDER BY c.inicio`,
+      [req.portal.ids]
+    );
+    res.json({ ok: true, data: rows });
+  } catch (e) {
+    console.error("[portal] avisos:", e.message);
+    res.json({ ok: true, data: [] });
+  }
+});
+
+// ── POST /api/portal/avisos/:citaId/visto ────────────────────────────────────
+router.post("/avisos/:citaId(\\d+)/visto", limiterPortal, sesionPortal, async (req, res) => {
+  try {
+    await pool.query(
+      "UPDATE portal_citas_app SET visto_en = NOW() WHERE cita_id = ? AND paciente_id IN (?)",
+      [Number(req.params.citaId), req.portal.ids]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("[portal] aviso visto:", e.message);
+    res.status(500).json({ ok: false });
+  }
+});
+
 // ── GET /api/portal/citas ────────────────────────────────────────────────────
 router.get("/citas", limiterPortal, sesionPortal, async (req, res) => {
   try {
@@ -725,6 +773,25 @@ module.exports.asegurarTablasExtra = asegurarTablasExtra;
 
 // Para otras rutas públicas (agendar): devuelve los expedientes del paciente con sesión
 // del portal, o [] si no hay sesión válida. Nunca lanza error.
+module.exports.marcarCitaApp = async (citaId, pacienteId) => {
+  try {
+    await asegurarTablasExtra();
+    await pool.query("INSERT IGNORE INTO portal_citas_app (cita_id, paciente_id) VALUES (?, ?)", [citaId, pacienteId]);
+  } catch (e) {
+    console.error("[portal] marcarCitaApp:", e.message);
+  }
+};
+
+module.exports.esCitaApp = async (citaId) => {
+  try {
+    await asegurarTablasExtra();
+    const [[r]] = await pool.query("SELECT cita_id FROM portal_citas_app WHERE cita_id = ?", [citaId]);
+    return !!r;
+  } catch {
+    return false;
+  }
+};
+
 module.exports.pacientesDelPortal = async (authHeader) => {
   try {
     const clave = claveSesion();

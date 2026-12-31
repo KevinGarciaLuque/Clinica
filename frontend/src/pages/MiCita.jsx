@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import axios from "axios";
+import { leerSesion } from "./portal/portalApi";
 
 const BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000") + "/api";
 
@@ -33,8 +34,17 @@ function Marco({ children }) {
   return (
     <div className="min-vh-100 d-flex align-items-center justify-content-center"
       style={{ background: "linear-gradient(135deg,#ecfdf5,#eff6ff)", padding: "2rem 1rem" }}>
-      <div className="card border-0 shadow-sm rounded-4 p-4 p-md-5" style={{ maxWidth: 480, width: "100%" }}>
-        {children}
+      <div style={{ maxWidth: 480, width: "100%" }}>
+        {/* Si el paciente viene de su aplicación, puede volver a ella */}
+        {leerSesion() && (
+          <Link to="/portal" className="btn btn-sm mb-3 fw-semibold"
+            style={{ background: "#fff", color: "#0E1F3C", border: "1px solid #cbd5e1", borderRadius: 10, padding: "7px 14px" }}>
+            <i className="bi bi-arrow-left me-1" />Volver a mi aplicación
+          </Link>
+        )}
+        <div className="card border-0 shadow-sm rounded-4 p-4 p-md-5">
+          {children}
+        </div>
       </div>
     </div>
   );
