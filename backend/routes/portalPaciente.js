@@ -722,3 +722,17 @@ router.post("/estetica/consentimiento/:id(\\d+)/firmar", limiterPortal, sesionPo
 module.exports = router;
 module.exports.asegurarTabla = asegurarTabla;
 module.exports.asegurarTablasExtra = asegurarTablasExtra;
+
+// Para otras rutas públicas (agendar): devuelve los expedientes del paciente con sesión
+// del portal, o [] si no hay sesión válida. Nunca lanza error.
+module.exports.pacientesDelPortal = async (authHeader) => {
+  try {
+    const clave = claveSesion();
+    if (!clave || !String(authHeader || "").startsWith("Bearer ")) return [];
+    const payload = jwt.verify(String(authHeader).slice(7), clave);
+    if (payload.tipo !== "portal_paciente") return [];
+    return await pacientesDeSesion(payload);
+  } catch {
+    return [];
+  }
+};

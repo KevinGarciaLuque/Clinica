@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import axios from "axios";
+import { portalApi, leerSesion } from "./portal/portalApi";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
@@ -24,6 +25,7 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
   const [cargandoSlots, setCargandoSlots] = useState(false);
   const [form, setForm]         = useState({ nombres:"", apellidos:"", telefono:"", email:"", motivo:"" });
   const [enviando, setEnviando] = useState(false);
+  const [pacPortal, setPacPortal] = useState(null); // paciente que ya entró a su portal en esta clínica
   const [error, setError]       = useState("");
 
   // Calendario
@@ -89,8 +91,16 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
     return diasDisponibles.size === 0 || diasDisponibles.has(d.getDay());
   };
 
+  // Si el paciente tiene sesión en su portal y es paciente de esta clínica, no se le piden datos
+  useEffect(() => {
+    if (!leerSesion()) return;
+    portalApi.get("/yo")
+      .then((r) => setPacPortal((r.data.data?.perfiles || []).find((p) => p.clinica_slug === slug) || null))
+      .catch(() => {});
+  }, [slug]);
+
   const handleAgendar = async () => {
-    if (!form.nombres.trim() || !form.apellidos.trim() || !form.telefono.trim()) {
+    if (!pacPortal && (!form.nombres.trim() || !form.apellidos.trim() || !form.telefono.trim())) {
       setError("Nombre, apellido y teléfono son obligatorios.");
       return;
     }
@@ -107,7 +117,7 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
         inicio:     slot.inicio,
         fin:        slot.fin,
         servicio_id: servicio?.id || undefined,
-      });
+      }, pacPortal ? { headers: { Authorization: `Bearer ${leerSesion()}` } } : undefined);
       setPaso(5);
       onAgendado?.();
     } catch (e) {
@@ -335,7 +345,7 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
             {/* ── PASO 4: Datos personales ── */}
             {paso === 4 && (
               <div>
-                <p style={{ fontWeight:600, color:"#475569", fontSize:14, marginBottom:14 }}>Tus datos de contacto</p>
+                <p style={{ fontWeight:600, color:"#475569", fontSize:14, marginBottom:14 }}>{pacPortal ? "Confirma tu cita" : "Tus datos de contacto"}</p>
 
                 {/* Resumen */}
                 <div style={{ background:"#f8fafc", borderRadius:12, padding:"12px 14px", marginBottom:16, fontSize:13 }}>
@@ -345,6 +355,24 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
                   {medico && <div><span style={{ color:"#64748b" }}>Médico:</span> <strong>{medico.nombres} {medico.apellidos}</strong></div>}
                 </div>
 
+                {pacPortal ? (
+                  <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:12, background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:12, padding:"12px 14px" }}>
+                      <div style={{ width:40, height:40, borderRadius:12, background:colorDark, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:800, flex:"0 0 auto" }}>
+                        {(pacPortal.nombres || "?").charAt(0).toUpperCase()}{(pacPortal.apellidos || "").charAt(0).toUpperCase()}
+                      </div>
+                      <div style={{ minWidth:0 }}>
+                        <div style={{ fontWeight:700, color:"#0f172a" }}>{pacPortal.nombres} {pacPortal.apellidos}</div>
+                        <div style={{ fontSize:12, color:"#1e40af" }}><i className="bi bi-patch-check-fill me-1" />Paciente de {pacPortal.clinica} · tus datos ya están registrados</div>
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ fontSize:13, fontWeight:600, color:"#374151", display:"block", marginBottom:4 }}>Motivo de consulta</label>
+                      <textarea className="form-control" rows={2} placeholder="Describe brevemente el motivo..." value={form.motivo}
+                        onChange={e => setForm({...form, motivo:e.target.value})} />
+                    </div>
+                  </div>
+                ) : (
                 <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
                   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
                     <div>
@@ -374,6 +402,7 @@ export default function AgendarModal({ slug, color, servicios, onClose, medicoFi
                       onChange={e => setForm({...form, motivo:e.target.value})} />
                   </div>
                 </div>
+                )}
 
                 {error && (
                   <div style={{ marginTop:12, background:"#fee2e2", color:"#991b1b", padding:"10px 12px", borderRadius:10, fontSize:13 }}>

@@ -254,7 +254,7 @@ function Citas({ perfiles }) {
   return (
     <>
       {clinicas.map((p) => (
-        <Link key={p.clinica_slug} to={`/p/${p.clinica_slug}`} className="pp-btn mb-3 me-2">
+        <Link key={p.clinica_slug} to={`/p/${p.clinica_slug}?agendar=1`} className="pp-btn mb-3 me-2">
           <i className="bi bi-calendar-plus" />Agendar en {clinicas.length > 1 ? p.clinica : "mi clínica"}
         </Link>
       ))}
@@ -372,6 +372,7 @@ function Inicio({ yo, irA, onPinListo }) {
   const nPend = pendientes.reduce((n, e) => n + lineasExamen(e).length, 0);
   const ultima = recetas[0];
   const perfilSinPin = yo.perfiles.find((p) => p.tiene_dni && !p.tiene_pin);
+  const slugs = [...new Set(yo.perfiles.map((p) => p.clinica_slug).filter(Boolean))];
 
   return (
     <>
@@ -419,7 +420,9 @@ function Inicio({ yo, irA, onPinListo }) {
       })() : (
         <div className="pp-card d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <span style={{ color: C.gris, fontSize: 14 }}>No tienes citas próximas.</span>
-          <button className="pp-btn" onClick={() => irA("citas")}><i className="bi bi-calendar-plus" />Agendar</button>
+          {slugs.length === 1
+            ? <Link className="pp-btn" to={`/p/${slugs[0]}?agendar=1`}><i className="bi bi-calendar-plus" />Agendar</Link>
+            : <button className="pp-btn" onClick={() => irA("citas")}><i className="bi bi-calendar-plus" />Agendar</button>}
         </div>
       )}
 

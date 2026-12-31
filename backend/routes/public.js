@@ -23,7 +23,7 @@ const agendarLimiter = rateLimit({
   message: { ok: false, msg: "Has enviado demasiadas solicitudes de cita. Intenta más tarde." },
 });
 
-async function notificarSolicitudCita({ clinicaId, pacienteNombre, inicio, citaId }) {
+async function notificarSolicitudCita({ clinicaId, pacienteNombre, inicio, citaId, pacienteId = null, desdeApp = false }) {
   try {
     const [usuarios] = await pool.query(
       `SELECT id FROM usuarios WHERE clinica_id = ? AND activo = 1 AND tipo <> 'SUPER_ADMIN'`,
@@ -34,10 +34,13 @@ async function notificarSolicitudCita({ clinicaId, pacienteNombre, inicio, citaI
     const fechaLabel = new Date(inicio).toLocaleString("es-HN", {
       dateStyle: "medium", timeStyle: "short",
     });
-    const mensaje = `Nueva solicitud de cita de ${pacienteNombre} para el ${fechaLabel}`;
+    // Paciente ya registrado que agendó desde su aplicación (portal del paciente)
+    const mensaje = desdeApp
+      ? `📱 ${pacienteNombre} agendó una cita desde su aplicación Medic-KG para el ${fechaLabel}`
+      : `Nueva solicitud de cita de ${pacienteNombre} para el ${fechaLabel}`;
     const tipo    = "CITA_SOLICITUD_PORTAL";
 
-    const values = usuarios.map((u) => [u.id, clinicaId, tipo, mensaje, null, citaId]);
+    const values = usuarios.map((u) => [u.id, clinicaId, tipo, mensaje, pacienteId, citaId]);
     await pool.query(
       `INSERT INTO notificaciones_usuario (usuario_id, clinica_id, tipo, mensaje, paciente_id, cita_id) VALUES ?`,
       [values]
@@ -50,7 +53,7 @@ async function notificarSolicitudCita({ clinicaId, pacienteNombre, inicio, citaI
     await webPush.sendToUsers(
       pool,
       usuarios.map((u) => u.id),
-      { title: "Solicitud de cita", body: mensaje, tag: tipo, data: { tipo, cita_id: citaId, url: "/citas" } }
+      { title: desdeApp ? "Cita desde la aplicación" : "Solicitud de cita", body: mensaje, tag: tipo, data: { tipo, cita_id: citaId, url: "/citas" } }
     );
   } catch (e) {
     console.error("[notificarSolicitudCita]", e.message);
@@ -302,7 +305,21 @@ router.get("/clinica/:slug/slots", publicLimiter, async (req, res) => {
 router.post("/clinica/:slug/agendar", agendarLimiter, async (req, res) => {
   try {
     const { slug } = req.params;
-    const { nombres, apellidos, telefono, email, medico_id, inicio, fin, servicio_id, motivo } = req.body;
+    let { nombres, apellidos, telefono, email } = req.body;
+    const { medico_id, inicio, fin, servicio_id, motivo } = req.body;
+
+    // Paciente que entró a su portal: se usa su expediente de esta clínica, sin pedir datos
+    let pacientePortal = null;
+    if (req.headers.authorization) {
+      const perfiles = await require("./portalPaciente").pacientesDelPortal(req.headers.authorization);
+      pacientePortal = perfiles.find((p) => p.clinica_slug === slug) || null;
+      if (pacientePortal) {
+        nombres = pacientePortal.nombres;
+        apellidos = pacientePortal.apellidos || "-";
+        telefono = pacientePortal.telefono || "-";
+        email = pacientePortal.email || null;
+      }
+    }
 
     if (!nombres || !apellidos || !telefono || !medico_id || !inicio || !fin) {
       return res.status(400).json({ ok: false, msg: "Faltan campos obligatorios" });
@@ -362,12 +379,14 @@ router.post("/clinica/:slug/agendar", agendarLimiter, async (req, res) => {
       return res.status(409).json({ ok: false, msg: "Este horario ya no está disponible. Por favor elige otro." });
     }
 
-    // Buscar paciente existente por teléfono en la clínica
+    // Buscar paciente existente: el del portal o, si no, por teléfono en la clínica
     let pacienteId;
-    const [[pacExistente]] = await pool.query(
-      "SELECT id FROM pacientes WHERE clinica_id=? AND telefono=? LIMIT 1",
-      [clinicaId, telefono]
-    );
+    const [[pacExistente]] = pacientePortal && pacientePortal.clinica_id === clinicaId
+      ? [[{ id: pacientePortal.id }]]
+      : await pool.query(
+        "SELECT id FROM pacientes WHERE clinica_id=? AND telefono=? LIMIT 1",
+        [clinicaId, telefono]
+      );
 
     if (pacExistente) {
       pacienteId = pacExistente.id;
@@ -392,9 +411,13 @@ router.post("/clinica/:slug/agendar", agendarLimiter, async (req, res) => {
 
     await notificarSolicitudCita({
       clinicaId,
-      pacienteNombre: `${nombres.trim()} ${apellidos.trim()}`,
+      pacienteNombre: pacientePortal
+        ? [pacientePortal.nombres, pacientePortal.apellidos].filter(Boolean).join(" ")
+        : `${nombres.trim()} ${apellidos.trim()}`,
       inicio,
       citaId: citaRes.insertId,
+      pacienteId: pacientePortal ? pacienteId : null,
+      desdeApp: !!pacientePortal,
     });
 
     // Sincronizar con el Google Calendar del médico (si está conectado) — no debe bloquear la solicitud

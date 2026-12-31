@@ -33,7 +33,8 @@ export default function PublicClinicaPage() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [fotoError, setFotoError] = useState(false);
-  const [showAgendar, setShowAgendar] = useState(false);
+  // ?agendar=1 abre el calendario directo (por ejemplo, desde el portal del paciente)
+  const [showAgendar, setShowAgendar] = useState(() => new URLSearchParams(window.location.search).get("agendar") === "1");
   const [medicos, setMedicos] = useState([]);
 
   useEffect(() => {
