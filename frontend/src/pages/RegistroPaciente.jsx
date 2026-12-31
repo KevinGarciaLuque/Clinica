@@ -743,7 +743,7 @@ export default function RegistroPaciente() {
                 </>
               ) : (
                 <>
-                  <h3 className="fw-bold text-dark">Portal de pacientes</h3>
+                  <h3 className="fw-bold text-dark">Aplicación del paciente</h3>
                   <p className="text-muted">¿Cómo podemos ayudarte hoy?</p>
                 </>
               )}

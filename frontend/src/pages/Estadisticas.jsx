@@ -22,7 +22,7 @@ function useIsMobile() {
 
 const CANAL_LABEL = {
   RECEPCION: "Recepción",
-  PORTAL:    "Portal del paciente",
+  PORTAL:    "Aplicación del paciente",
   IA:        "Asistente IA",
   TELEFONO:  "Teléfono",
   LISTA_ESPERA: "Lista de espera",

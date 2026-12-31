@@ -23,12 +23,12 @@ export default function PortalEntrar() {
         {error ? (
           <>
             <i className="bi bi-link-45deg" style={{ fontSize: 48, color: "#94a3b8" }} />
-            <h5 className="fw-bold mt-2">No pudimos abrir tu portal</h5>
+            <h5 className="fw-bold mt-2">No pudimos abrir tu aplicación</h5>
             <p className="text-muted">{error}</p>
             <Link to="/portal" className="btn fw-semibold" style={{ background: "#2D6BE8", color: "#fff", borderRadius: 10 }}>Pedir un enlace nuevo</Link>
           </>
         ) : (
-          <div className="text-muted py-3"><span className="spinner-border spinner-border-sm me-2" />Entrando a tu portal…</div>
+          <div className="text-muted py-3"><span className="spinner-border spinner-border-sm me-2" />Entrando a tu aplicación…</div>
         )}
       </div>
     </div>

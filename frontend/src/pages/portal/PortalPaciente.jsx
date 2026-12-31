@@ -123,7 +123,7 @@ function Acceso({ onEntrar }) {
         <div className="text-center mb-3">
           <img src="/logo.png" alt="Medic-KG" style={{ height: 56, width: 56, objectFit: "contain", borderRadius: 14 }} />
           <div className="fw-bold mt-2" style={{ fontSize: 13, letterSpacing: ".04em", color: C.marino }}>Medic-<span style={{ color: C.verde }}>KG</span></div>
-          <h4 className="fw-bold mt-2 mb-1" style={{ color: C.oscuro }}>Portal del paciente</h4>
+          <h4 className="fw-bold mt-2 mb-1" style={{ color: C.oscuro }}>Aplicación del paciente</h4>
           <p className="text-muted mb-0" style={{ fontSize: "0.92rem" }}>Tus citas, recetas y exámenes en un solo lugar.</p>
         </div>
 
@@ -147,7 +147,7 @@ function Acceso({ onEntrar }) {
             </button>
             <div className="pp-aviso azul mt-3 mb-0" style={{ fontSize: "0.82rem", color: "#1e3a8a" }}>
               <i className="bi bi-info-circle me-1" /><strong>¿Primera vez o no tienes PIN?</strong> Pide a tu clínica que te envíe tu
-              enlace del portal por WhatsApp. Al entrar podrás crear tu PIN. También puedes entrar con tu correo.
+              enlace de la aplicación por WhatsApp. Al entrar podrás crear tu PIN. También puedes entrar con tu correo.
             </div>
           </form>
         ) : estado === "enviado" ? (
@@ -584,7 +584,7 @@ function Panel({ onSalir }) {
 
         <div className="text-center mt-4" style={{ fontSize: 12, color: C.gris }}>
           <img src="/logo.png" alt="" style={{ height: 18, width: 18, objectFit: "contain", verticalAlign: "-4px", marginRight: 6 }} />
-          Portal del paciente · <strong style={{ color: C.marino }}>Medic-<span style={{ color: C.verde }}>KG</span></strong>
+          Aplicación del paciente · <strong style={{ color: C.marino }}>Medic-<span style={{ color: C.verde }}>KG</span></strong>
         </div>
       </div>
     </div>

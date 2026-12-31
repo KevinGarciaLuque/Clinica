@@ -452,7 +452,7 @@ export default function Login() {
           <p className="text-center mt-4 mb-0">
             <a href="/portal" onClick={(e) => { e.preventDefault(); navigate("/portal"); }}
               style={{ color: "rgba(255,255,255,.75)", fontSize: ".82rem", textDecoration: "none" }}>
-              <i className="bi bi-person-heart me-1" />¿Eres paciente? Entra a tu portal
+              <i className="bi bi-person-heart me-1" />¿Eres paciente? Entra a tu aplicación
             </a>
           </p>
 

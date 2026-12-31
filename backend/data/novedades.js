@@ -746,8 +746,8 @@ module.exports = [
   {
     clave: "portal-paciente-dni-whatsapp",
     version: "1.86",
-    titulo: "Portal del paciente: invitación por WhatsApp y entrada con identidad",
-    descripcion: "En el perfil del paciente, el botón «Portal» le envía por WhatsApp su acceso al portal. Al entrar, el paciente crea un PIN y desde entonces entra con su número de identidad, sin correo. El portal ahora abre con su próxima cita, los exámenes que tiene pendientes y su última receta.",
+    titulo: "Aplicación del paciente: invitación por WhatsApp y entrada con identidad",
+    descripcion: "En el perfil del paciente, el botón «Aplicación» le envía por WhatsApp su acceso a la aplicación del paciente. Al entrar, el paciente crea un PIN y desde entonces entra con su número de identidad, sin correo. La aplicación abre con su próxima cita, los exámenes que tiene pendientes y su última receta, y desde ahí puede agendar sin volver a escribir sus datos.",
     icono: "bi-phone",
     audiencia: "TODOS",
     importante: true,

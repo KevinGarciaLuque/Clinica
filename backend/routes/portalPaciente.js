@@ -150,11 +150,11 @@ function plantillaAcceso({ nombre, link }) {
   return `
   <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f1f5f9;padding:24px">
     <div style="background:#fff;border-radius:12px;max-width:520px;margin:auto;padding:32px">
-      <h2 style="color:#0f766e;margin:0 0 8px">Hola ${escapar(nombre)} 👋</h2>
-      <p style="color:#475569">Recibimos una solicitud para entrar a tu <strong>portal de paciente</strong>,
+      <h2 style="color:#0E1F3C;margin:0 0 8px">Hola ${escapar(nombre)} 👋</h2>
+      <p style="color:#475569">Recibimos una solicitud para entrar a tu <strong>aplicación de paciente</strong>,
         donde puedes ver tus citas, recetas y estudios.</p>
       <p style="text-align:center;margin:28px 0">
-        <a href="${link}" style="display:inline-block;background:#10b981;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600">Entrar a mi portal</a>
+        <a href="${link}" style="display:inline-block;background:#2D6BE8;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600">Entrar a mi aplicación</a>
       </p>
       <p style="color:#94a3b8;font-size:13px">El enlace funciona una sola vez y vence en ${ACCESO_MINUTOS} minutos.
         Si no fuiste tú, ignora este mensaje: nadie puede entrar sin abrir este correo.</p>
@@ -196,7 +196,7 @@ router.post("/acceso", limiterAcceso, async (req, res) => {
     const link = `${urlPublica()}/portal/entrar/${token}`;
     await enviarEmail({
       to: email,
-      subject: "Tu enlace para entrar al portal de paciente",
+      subject: "Tu enlace para entrar a tu aplicación de paciente",
       html: plantillaAcceso({ nombre: pacientes[0].nombres.split(" ")[0], link }),
     });
     res.json(respuesta);
@@ -411,7 +411,7 @@ router.post("/invitar/:pacienteId(\\d+)", require("../middlewares/auth")(), asyn
     const tieneDni = normalizarDni(pac.dni).length >= 5;
     const whatsapp_texto =
       `Hola ${nombre}, le saluda ${cl?.nombre || "su clínica"}. ` +
-      `Desde su portal de paciente puede ver sus citas, recetas y exámenes pendientes. Entre aquí: ${url}` +
+      `Desde su aplicación de paciente Medic-KG puede ver sus citas, recetas y exámenes pendientes. Entre aquí: ${url}` +
       (tieneDni ? " — Al entrar, cree su PIN para volver cuando quiera con su número de identidad." : "");
     res.json({ ok: true, data: { url, dias: INVITACION_DIAS, telefono: pac.telefono || null, whatsapp_texto, tiene_dni: tieneDni } });
   } catch (e) {

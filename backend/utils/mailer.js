@@ -125,7 +125,7 @@ function templateVerificacion({ nombres, apellidos, link, clinicaNombre }) {
       <h2 style="color:#0d6efd; margin:0 0 8px">¡Bienvenido/a ${nombres} ${apellidos}!</h2>
       <p style="color:#475569">Tu pre-registro en <strong>${clinicaNombre || "la clínica"}</strong>
          fue recibido correctamente.</p>
-      <p style="color:#475569">Para activar tu cuenta y tener acceso al portal de pacientes,
+      <p style="color:#475569">Para activar tu cuenta y tener acceso a la aplicación del paciente,
          confirma tu correo haciendo clic en el botón:</p>
       <a class="btn" href="${link}">✅ Verificar mi correo</a>
       <p style="color:#94a3b8; font-size:13px; margin-top:20px;">

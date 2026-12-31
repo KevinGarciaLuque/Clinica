@@ -38,17 +38,17 @@ export default function InvitarPortal({ pacienteId, estiloBoton }) {
 
   return (
     <>
-      <button className="btn btn-sm" style={estiloBoton} onClick={abrir} title="Enviar al paciente su acceso al portal por WhatsApp">
-        <i className="bi bi-phone me-1" />Portal
+      <button className="btn btn-sm" style={estiloBoton} onClick={abrir} title="Enviar al paciente su acceso a la aplicación por WhatsApp">
+        <i className="bi bi-phone me-1" />Aplicación
       </button>
       {abierto && createPortal(
         <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 1085, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}
           onClick={() => setAbierto(false)}>
           <div style={{ background: "#fff", borderRadius: 16, maxWidth: 440, width: "100%", padding: 22, boxShadow: "0 20px 50px rgba(0,0,0,.25)" }}
-            onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Invitar al portal del paciente">
+            onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Invitar a la aplicación del paciente">
             <div className="d-flex align-items-start justify-content-between gap-2 mb-2">
               <div>
-                <h5 className="fw-bold mb-1" style={{ color: "#0f172a" }}><i className="bi bi-phone me-2" style={{ color: "#10b981" }} />Portal del paciente</h5>
+                <h5 className="fw-bold mb-1" style={{ color: "#0f172a" }}><i className="bi bi-phone me-2" style={{ color: "#10b981" }} />Aplicación del paciente</h5>
                 <div style={{ fontSize: 13, color: "#64748b" }}>
                   El paciente verá sus citas, recetas y exámenes pendientes desde su teléfono.
                 </div>
@@ -62,7 +62,7 @@ export default function InvitarPortal({ pacienteId, estiloBoton }) {
             {info && (
               <>
                 <div className="d-flex gap-2 mt-3">
-                  <input readOnly className="form-control form-control-sm" value={info.url} onFocus={(e) => e.target.select()} aria-label="Enlace del portal" />
+                  <input readOnly className="form-control form-control-sm" value={info.url} onFocus={(e) => e.target.select()} aria-label="Enlace de la aplicación" />
                   <button className="btn btn-sm btn-outline-secondary flex-shrink-0" onClick={copiar}>
                     <i className={`bi ${copiado ? "bi-check2" : "bi-clipboard"} me-1`} />{copiado ? "Copiado" : "Copiar"}
                   </button>

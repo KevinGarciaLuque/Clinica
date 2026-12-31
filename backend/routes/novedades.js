@@ -135,6 +135,12 @@ async function sincronizarDesdeArchivo() {
     const n = lista.find((x) => x.clave === "plan-pago-en-partes");
     if (n) await pool.query("UPDATE novedades SET titulo = ?, descripcion = ? WHERE clave = ?", [n.titulo, n.descripcion, n.clave]);
   }
+  // Corrección única: el «Portal del paciente» ahora se llama «Aplicación del paciente»
+  const [m2] = await pool.query("INSERT IGNORE INTO migraciones_unicas (clave) VALUES ('novedad_portal_a_aplicacion_v1')");
+  if (m2.affectedRows) {
+    const n = lista.find((x) => x.clave === "portal-paciente-dni-whatsapp");
+    if (n) await pool.query("UPDATE novedades SET titulo = ?, descripcion = ? WHERE clave = ?", [n.titulo, n.descripcion, n.clave]);
+  }
 }
 
 // Las vistas registradas antes de existir novedades_lecturas solo guardaban "hasta qué
