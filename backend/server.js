@@ -474,6 +474,8 @@ const pool = require("./db");
     console.log("✅ [auto-migrate] cita_enlaces OK");
     await require("./routes/portalPaciente").asegurarTabla();
     console.log("✅ [auto-migrate] portal_accesos OK");
+    await require("./routes/portalPaciente").asegurarTablasExtra();
+    console.log("✅ [auto-migrate] portal_invitaciones / portal_pines OK");
     await require("./utils/listaEspera").asegurarTablas();
     console.log("✅ [auto-migrate] lista_espera OK");
     await require("./routes/perfilPublico").asegurarTablas();

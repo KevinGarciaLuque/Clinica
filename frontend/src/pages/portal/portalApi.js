@@ -18,6 +18,7 @@ export function cerrarSesion() {
 export const portalApi = {
   pedirAcceso: (email) => axios.post(`${BASE}/acceso`, { email }),
   entrar: (token) => axios.post(`${BASE}/entrar`, { token }),
+  entrarDni: (dni, pin) => axios.post(`${BASE}/entrar-dni`, { dni, pin }),
   get: (ruta, opciones = {}) => axios.get(`${BASE}${ruta}`, { ...opciones, headers: { Authorization: `Bearer ${leerSesion()}` } }),
   post: (ruta, datos) => axios.post(`${BASE}${ruta}`, datos, { headers: { Authorization: `Bearer ${leerSesion()}` } }),
 };

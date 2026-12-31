@@ -743,4 +743,13 @@ module.exports = [
     importante: false,
     modulos: ["consulta_odontologica"],
   },
+  {
+    clave: "portal-paciente-dni-whatsapp",
+    version: "1.86",
+    titulo: "Portal del paciente: invitación por WhatsApp y entrada con identidad",
+    descripcion: "En el perfil del paciente, el botón «Portal» le envía por WhatsApp su acceso al portal. Al entrar, el paciente crea un PIN y desde entonces entra con su número de identidad, sin correo. El portal ahora abre con su próxima cita, los exámenes que tiene pendientes y su última receta.",
+    icono: "bi-phone",
+    audiencia: "TODOS",
+    importante: true,
+  },
 ];

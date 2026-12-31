@@ -46,6 +46,37 @@ function asegurarTabla() {
   return tablaLista;
 }
 
+// Tablas del acceso por DNI + PIN y de las invitaciones que manda la clínica (aditivas)
+let tablasExtra = null;
+function asegurarTablasExtra() {
+  if (!tablasExtra) {
+    tablasExtra = Promise.all([
+      pool.query(`
+        CREATE TABLE IF NOT EXISTS portal_invitaciones (
+          id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+          token_hash  CHAR(64) NOT NULL UNIQUE,
+          paciente_id INT NOT NULL,
+          clinica_id  INT NOT NULL,
+          creado_por  INT NULL,
+          expira_en   DATETIME NOT NULL,
+          usado_en    DATETIME NULL,
+          creado_en   DATETIME DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_portal_inv_paciente (paciente_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+      pool.query(`
+        CREATE TABLE IF NOT EXISTS portal_pines (
+          dni             VARCHAR(30) NOT NULL PRIMARY KEY,
+          pin_hash        VARCHAR(255) NOT NULL,
+          intentos        INT NOT NULL DEFAULT 0,
+          bloqueado_hasta DATETIME NULL,
+          creado_en       DATETIME DEFAULT CURRENT_TIMESTAMP,
+          actualizado_en  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    ]).catch((e) => { tablasExtra = null; throw e; });
+  }
+  return tablasExtra;
+}
+
 function claveSesion() {
   if (!process.env.JWT_SECRET) return null;
   return crypto.createHmac("sha256", process.env.JWT_SECRET).update("portal-paciente").digest("hex");
@@ -82,18 +113,37 @@ const limiterPortal = rateLimit({
   message: { ok: false, msg: "Demasiadas solicitudes. Intenta de nuevo en unos minutos." },
 });
 
-async function pacientesDeEmail(email) {
+// DNI sin guiones ni espacios, en mayúsculas: "0801-1990-12345" → "0801199012345"
+const normalizarDni = (d) => String(d || "").toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 30);
+const DNI_SQL = "REPLACE(REPLACE(UPPER(p.dni), '-', ''), ' ', '')";
+const PIN_RE = /^\d{6}$/;
+const PIN_MAX_INTENTOS = 5;
+const PIN_BLOQUEO_MIN = 15;
+const INVITACION_DIAS = 7;
+
+async function pacientesDonde(condicion, valor) {
   const [rows] = await pool.query(
-    `SELECT p.id, p.clinica_id, p.nombres, p.apellidos, p.dni, p.fecha_nacimiento, p.telefono,
+    `SELECT p.id, p.clinica_id, p.nombres, p.apellidos, p.dni, p.fecha_nacimiento, p.telefono, p.email,
             c.nombre AS clinica, c.slug AS clinica_slug, c.logo_url, c.telefono AS clinica_telefono,
             COALESCE(c.timezone, 'America/Tegucigalpa') AS tz
      FROM pacientes p
      JOIN clinicas c ON c.id = p.clinica_id
-     WHERE LOWER(p.email) = ? AND p.activo = 1 AND c.activo = 1
+     WHERE ${condicion} AND p.activo = 1 AND c.activo = 1
      ORDER BY c.nombre`,
-    [email]
+    [valor]
   );
   return rows;
+}
+const pacientesDeEmail = (email) => pacientesDonde("LOWER(p.email) = ?", email);
+const pacientesDeDni = (dni) => pacientesDonde(`${DNI_SQL} = ?`, dni);
+const pacientesDeId = (id) => pacientesDonde("p.id = ?", id);
+
+// La sesión puede venir de un correo, de un DNI (con PIN) o de una invitación a un paciente sin DNI
+function pacientesDeSesion(payload) {
+  if (payload.email) return pacientesDeEmail(payload.email);
+  if (payload.dni) return pacientesDeDni(payload.dni);
+  if (payload.pid) return pacientesDeId(payload.pid);
+  return Promise.resolve([]);
 }
 
 function plantillaAcceso({ nombre, link }) {
@@ -165,13 +215,28 @@ router.post("/entrar", limiterEntrar, async (req, res) => {
       return res.status(400).json({ ok: false, msg: "El enlace no es válido." });
     }
     await asegurarTabla();
+    await asegurarTablasExtra();
+    // ¿Es una invitación enviada por la clínica (WhatsApp)?
+    const [inv] = await pool.query(
+      "UPDATE portal_invitaciones SET usado_en = NOW() WHERE token_hash = ? AND usado_en IS NULL AND expira_en > NOW()",
+      [sha256(token)]
+    );
+    if (inv.affectedRows) {
+      const [[i]] = await pool.query("SELECT paciente_id FROM portal_invitaciones WHERE token_hash = ?", [sha256(token)]);
+      const [pac] = await pacientesDeId(i.paciente_id);
+      if (!pac) return res.status(400).json({ ok: false, msg: "Este enlace ya no está activo. Pide uno nuevo a tu clínica." });
+      const dni = normalizarDni(pac.dni);
+      const datos = dni.length >= 5 ? { dni } : { pid: pac.id };
+      const sesion = jwt.sign({ ...datos, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
+      return res.json({ ok: true, token: sesion });
+    }
     // Se marca usado en la misma sentencia: dos clics simultáneos no generan dos sesiones
     const [r] = await pool.query(
       "UPDATE portal_accesos SET usado_en = NOW() WHERE token_hash = ? AND usado_en IS NULL AND expira_en > NOW()",
       [sha256(token)]
     );
     if (!r.affectedRows) {
-      return res.status(400).json({ ok: false, msg: "El enlace ya se usó o venció. Pide uno nuevo." });
+      return res.status(400).json({ ok: false, msg: "El enlace ya se usó o venció. Entra con tu DNI y PIN, o pide un enlace nuevo." });
     }
     const [[acceso]] = await pool.query("SELECT email FROM portal_accesos WHERE token_hash = ?", [sha256(token)]);
     const sesion = jwt.sign({ email: acceso.email, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
@@ -196,12 +261,18 @@ async function sesionPortal(req, res, next) {
     } catch {
       return res.status(401).json({ ok: false, msg: "Tu sesión venció. Vuelve a entrar." });
     }
-    if (payload.tipo !== "portal_paciente" || !payload.email) {
+    if (payload.tipo !== "portal_paciente" || !(payload.email || payload.dni || payload.pid)) {
       return res.status(401).json({ ok: false, msg: "Sesión inválida." });
     }
-    const pacientes = await pacientesDeEmail(payload.email);
+    const pacientes = await pacientesDeSesion(payload);
     if (!pacientes.length) return res.status(401).json({ ok: false, msg: "Tu cuenta ya no está activa." });
-    req.portal = { email: payload.email, pacientes, ids: pacientes.map((p) => p.id) };
+    req.portal = {
+      email: payload.email || null,
+      dni: payload.dni || null,
+      via: payload.email ? "correo" : payload.dni ? "dni" : "invitacion",
+      pacientes,
+      ids: pacientes.map((p) => p.id),
+    };
     next();
   } catch (e) {
     console.error("[portal] sesión:", e.message);
@@ -210,12 +281,27 @@ async function sesionPortal(req, res, next) {
 }
 
 // ── GET /api/portal/yo ───────────────────────────────────────────────────────
-router.get("/yo", limiterPortal, sesionPortal, (req, res) => {
+router.get("/yo", limiterPortal, sesionPortal, async (req, res) => {
+  let conPin = new Set();
+  try {
+    await asegurarTablasExtra();
+    const dnis = [...new Set(req.portal.pacientes.map((p) => normalizarDni(p.dni)).filter((d) => d.length >= 5))];
+    if (dnis.length) {
+      const [r] = await pool.query("SELECT dni FROM portal_pines WHERE dni IN (?)", [dnis]);
+      conPin = new Set(r.map((x) => x.dni));
+    }
+  } catch (e) {
+    console.error("[portal] yo/pin:", e.message);
+  }
   res.json({
     ok: true,
     data: {
       email: req.portal.email,
+      via: req.portal.via,
       perfiles: req.portal.pacientes.map((p) => ({
+        email: p.email || null,
+        tiene_dni: normalizarDni(p.dni).length >= 5,
+        tiene_pin: conPin.has(normalizarDni(p.dni)),
         id: p.id,
         nombres: p.nombres,
         apellidos: p.apellidos,
@@ -229,6 +315,109 @@ router.get("/yo", limiterPortal, sesionPortal, (req, res) => {
       })),
     },
   });
+});
+
+// ── POST /api/portal/entrar-dni  { dni, pin }  → sesión con DNI + PIN ─────────
+router.post("/entrar-dni", limiterEntrar, async (req, res) => {
+  const dni = normalizarDni(req.body?.dni);
+  const pin = String(req.body?.pin || "");
+  const clave = claveSesion();
+  if (dni.length < 5 || !PIN_RE.test(pin)) {
+    return res.status(400).json({ ok: false, msg: "Escribe tu número de identidad y tu PIN de 6 números." });
+  }
+  if (!clave) return res.status(503).json({ ok: false, msg: "El portal no está disponible en este momento." });
+  const malo = { ok: false, msg: "Identidad o PIN incorrectos." };
+  try {
+    await asegurarTablasExtra();
+    const [[fila]] = await pool.query(
+      "SELECT pin_hash, intentos, bloqueado_hasta > NOW() AS bloqueado FROM portal_pines WHERE dni = ?",
+      [dni]
+    );
+    if (!fila) return res.status(401).json(malo);
+    if (fila.bloqueado) {
+      return res.status(429).json({ ok: false, msg: `Demasiados intentos con esta identidad. Espera ${PIN_BLOQUEO_MIN} minutos.` });
+    }
+    const argon2 = require("argon2");
+    const bien = await argon2.verify(fila.pin_hash, pin).catch(() => false);
+    if (!bien) {
+      const intentos = fila.intentos + 1;
+      await pool.query(
+        `UPDATE portal_pines SET intentos = ?, bloqueado_hasta = ${intentos >= PIN_MAX_INTENTOS ? `NOW() + INTERVAL ${PIN_BLOQUEO_MIN} MINUTE` : "bloqueado_hasta"} WHERE dni = ?`,
+        [intentos >= PIN_MAX_INTENTOS ? 0 : intentos, dni]
+      );
+      return res.status(401).json(malo);
+    }
+    const pacientes = await pacientesDeDni(dni);
+    if (!pacientes.length) return res.status(401).json(malo);
+    await pool.query("UPDATE portal_pines SET intentos = 0, bloqueado_hasta = NULL WHERE dni = ?", [dni]);
+    const sesion = jwt.sign({ dni, tipo: "portal_paciente" }, clave, { expiresIn: SESION });
+    res.json({ ok: true, token: sesion });
+  } catch (e) {
+    console.error("[portal] entrar-dni:", e.message);
+    res.status(500).json({ ok: false, msg: "No se pudo iniciar sesión." });
+  }
+});
+
+// ── POST /api/portal/pin  { paciente_id, pin }  → crear o cambiar el PIN ───────
+router.post("/pin", limiterAcceso, sesionPortal, async (req, res) => {
+  const pin = String(req.body?.pin || "");
+  if (!PIN_RE.test(pin)) return res.status(400).json({ ok: false, msg: "El PIN debe tener 6 números." });
+  if (/^(\d)\1{5}$/.test(pin) || ["123456", "654321"].includes(pin)) {
+    return res.status(400).json({ ok: false, msg: "Ese PIN es muy fácil de adivinar. Elige otro." });
+  }
+  const perfil = req.portal.pacientes.find((p) => p.id === Number(req.body?.paciente_id)) || req.portal.pacientes[0];
+  const dni = normalizarDni(perfil?.dni);
+  if (dni.length < 5) {
+    return res.status(400).json({ ok: false, msg: "Tu expediente no tiene número de identidad. Pídele a tu clínica que lo agregue." });
+  }
+  try {
+    await asegurarTablasExtra();
+    const hash = await require("argon2").hash(pin);
+    await pool.query(
+      `INSERT INTO portal_pines (dni, pin_hash) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE pin_hash = VALUES(pin_hash), intentos = 0, bloqueado_hasta = NULL`,
+      [dni, hash]
+    );
+    res.json({ ok: true, msg: "¡Listo! La próxima vez entra con tu identidad y este PIN." });
+  } catch (e) {
+    console.error("[portal] pin:", e.message);
+    res.status(500).json({ ok: false, msg: "No se pudo guardar el PIN." });
+  }
+});
+
+// ── POST /api/portal/invitar/:pacienteId  (personal de la clínica) ───────────
+// Crea un enlace personal de un solo uso (7 días) para mandarlo por WhatsApp.
+router.post("/invitar/:pacienteId(\\d+)", require("../middlewares/auth")(), async (req, res) => {
+  try {
+    const clinicaId = req.tenant?.clinica_id || req.user?.clinica_id;
+    const pacienteId = Number(req.params.pacienteId);
+    const [[pac]] = await pool.query(
+      "SELECT id, nombres, telefono, email, dni FROM pacientes WHERE id = ? AND clinica_id = ? AND activo = 1",
+      [pacienteId, clinicaId]
+    );
+    if (!pac) return res.status(404).json({ ok: false, msg: "Paciente no encontrado." });
+    const { negarSiNoPuede } = require("../utils/accesoPacientes");
+    if (await negarSiNoPuede(req, res, pacienteId)) return;
+    await asegurarTablasExtra();
+    const token = crypto.randomBytes(32).toString("hex");
+    await pool.query(
+      `INSERT INTO portal_invitaciones (token_hash, paciente_id, clinica_id, creado_por, expira_en)
+       VALUES (?, ?, ?, ?, NOW() + INTERVAL ${INVITACION_DIAS} DAY)`,
+      [sha256(token), pacienteId, clinicaId, req.user?.id || null]
+    );
+    const [[cl]] = await pool.query("SELECT nombre FROM clinicas WHERE id = ?", [clinicaId]);
+    const url = `${urlPublica()}/portal/entrar/${token}`;
+    const nombre = String(pac.nombres || "").split(" ")[0];
+    const tieneDni = normalizarDni(pac.dni).length >= 5;
+    const whatsapp_texto =
+      `Hola ${nombre}, le saluda ${cl?.nombre || "su clínica"}. ` +
+      `Desde su portal de paciente puede ver sus citas, recetas y exámenes pendientes. Entre aquí: ${url}` +
+      (tieneDni ? " — Al entrar, cree su PIN para volver cuando quiera con su número de identidad." : "");
+    res.json({ ok: true, data: { url, dias: INVITACION_DIAS, telefono: pac.telefono || null, whatsapp_texto, tiene_dni: tieneDni } });
+  } catch (e) {
+    console.error("[portal] invitar:", e.message);
+    res.status(500).json({ ok: false, msg: "No se pudo crear la invitación." });
+  }
 });
 
 // ── GET /api/portal/citas ────────────────────────────────────────────────────
@@ -532,3 +721,4 @@ router.post("/estetica/consentimiento/:id(\\d+)/firmar", limiterPortal, sesionPo
 
 module.exports = router;
 module.exports.asegurarTabla = asegurarTabla;
+module.exports.asegurarTablasExtra = asegurarTablasExtra;

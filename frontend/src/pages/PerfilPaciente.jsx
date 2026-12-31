@@ -39,6 +39,7 @@ import EsteticaPaciente from "../components/EsteticaPaciente";
 import MedicosPaciente from "../components/MedicosPaciente";
 import ControlPrenatal from "../components/ControlPrenatal";
 import NotaEvolucionModal from "../components/NotaEvolucionModal";
+import InvitarPortal from "../components/InvitarPortal";
 import { imprimirHojaEvolucion, htmlNotasEvolucion, notasDeConsulta } from "../utils/hojaEvolucion";
 import { htmlEstetica, htmlDerma } from "../utils/impresionConsulta";
 
@@ -1105,6 +1106,10 @@ export default function PerfilPaciente() {
               <i className="bi bi-bell me-1" />
               Recordatorio
             </button>
+            <InvitarPortal
+              pacienteId={id}
+              estiloBoton={{ background: "rgba(255,255,255,.14)", color: "#fff", fontWeight: 600, border: "1px solid rgba(255,255,255,.35)", borderRadius: 8, padding: "7px 14px" }}
+            />
             {puedeNotas && tieneModulo("consulta") && (
               <button
                 className="btn btn-sm"
