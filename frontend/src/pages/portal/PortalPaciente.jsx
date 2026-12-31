@@ -65,7 +65,9 @@ const CSS = `
   .pp-acceso i { display: block; font-size: 22px; color: ${C.verde}; margin-bottom: 4px; }
   .pp-acceso .n { display: inline-block; min-width: 20px; margin-left: 4px; background: #fef3c7; color: #b45309; border-radius: 999px; font-size: 11px; padding: 1px 6px; }
   .pp-pin { letter-spacing: .5em; text-align: center; font-size: 20px; font-weight: 700; }
-  .pp-pin::placeholder { letter-spacing: normal; font-size: 15px; font-weight: 500; }
+  .pp-pin::placeholder { letter-spacing: normal; font-size: 13px; font-weight: 400; color: #94a3b8; }
+  .pp-pin-campo { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; }
+  .pp-pin-campo:focus { background: #fff; border-color: ${C.verde}; box-shadow: 0 0 0 3px rgba(45,107,232,.15); }
   .pp-modo { display: flex; background: #f1f5f9; border-radius: 12px; padding: 4px; margin-bottom: 18px; }
   .pp-modo button { flex: 1; border: none; background: transparent; border-radius: 9px; padding: 8px; font-weight: 600; font-size: 14px; color: ${C.gris}; }
   .pp-modo button.on { background: #fff; color: ${C.oscuro}; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
@@ -201,12 +203,12 @@ function FormPin({ perfil, onListo, compacto }) {
     <form onSubmit={guardar}>
       <div className="row g-2">
         <div className={compacto ? "col-6" : "col-12 col-sm-6"}>
-          <input className="form-control pp-pin" type="password" inputMode="numeric" autoComplete="new-password" placeholder="PIN" aria-label="Nuevo PIN"
-            value={pin} onChange={(e) => setPin(solo(e.target.value))} style={{ borderRadius: 10 }} />
+          <input className="form-control pp-pin pp-pin-campo" type="password" inputMode="numeric" autoComplete="new-password" placeholder="Ingresa un PIN" aria-label="Nuevo PIN"
+            value={pin} onChange={(e) => setPin(solo(e.target.value))} />
         </div>
         <div className={compacto ? "col-6" : "col-12 col-sm-6"}>
-          <input className="form-control pp-pin" type="password" inputMode="numeric" autoComplete="new-password" placeholder="Repetir" aria-label="Repetir PIN"
-            value={pin2} onChange={(e) => setPin2(solo(e.target.value))} style={{ borderRadius: 10 }} />
+          <input className="form-control pp-pin pp-pin-campo" type="password" inputMode="numeric" autoComplete="new-password" placeholder="Repite el PIN" aria-label="Repetir PIN"
+            value={pin2} onChange={(e) => setPin2(solo(e.target.value))} />
         </div>
       </div>
       {msg && <div className={`mt-2 ${msg.error ? "text-danger" : "text-success"}`} style={{ fontSize: 13 }}>{msg.t}</div>}
